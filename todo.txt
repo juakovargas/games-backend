@@ -1,0 +1,15 @@
+1. Conectar Godot al login con las cabeceras obligatorias.
+2. Conectar Godot a /me/ping.
+3. Conectar Godot a /api/v1/dice/roll.
+4. Conectar Godot a creación y consulta de sesión Dice Table.
+5. Crear pantalla Godot de configuración de servidor.
+6. Añadir amigos.
+7. Añadir chat entre amigos.
+8. Añadir chat en salas.
+9. Añadir WebSockets.
+10. Añadir logs avanzados de seguridad.
+11. Activar HMAC en staging y validar firma desde Godot.
+12. Añadir gráficos avanzados a estadísticas.
+13. Añadir ranking.
+14. Revisar persistencia de tiradas genéricas standalone si se quieren guardar fuera de sesión.
+15. Añadir pruebas automatizadas de middleware, rate limits y tiradas.

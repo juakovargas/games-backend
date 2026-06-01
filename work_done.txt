@@ -1,0 +1,141 @@
+Date: 2026-06-01
+
+Summary:
+- Created a new Laravel 13 project in the repository root.
+- Installed Laravel Sanctum and Filament.
+- Configured a Filament admin panel at /admin.
+- Added a reusable multi-game data model for games, modes, sessions, participants, events, and dice rolls.
+- Added PlayerProfile separate from User.
+- Added Sanctum API endpoints under /api/v1.
+- Added server-generated Dice Table rolls with poker-dice combination evaluation.
+- Added Filament resources for users, profiles, games, modes, sessions, participants, events, and dice rolls.
+- Added dashboard stats and recently active user widget.
+- Added general statistics and Dice Table statistics admin pages.
+- Added translation-ready admin labels in lang/en/admin.php.
+- Updated README.md and created todo.txt.
+
+Main files created or modified:
+- composer.json
+- .env.example
+- .gitignore
+- bootstrap/app.php
+- config/cors.php
+- routes/api.php
+- app/Models/*
+- app/Http/Controllers/Api/V1/*
+- app/Http/Requests/Api/V1/*
+- app/Http/Resources/Api/V1/*
+- app/Http/Middleware/EnsureUserIsNotBlocked.php
+- app/Services/Games/DiceTable/*
+- app/Filament/Resources/*
+- app/Filament/Pages/*
+- app/Filament/Widgets/*
+- database/migrations/*
+- database/factories/*
+- database/seeders/DatabaseSeeder.php
+- lang/en/admin.php
+- resources/views/filament/pages/*
+- resources/views/components/stats-table.blade.php
+
+Technical decisions:
+- The API uses Laravel Sanctum personal access tokens for the Godot client.
+- API responses are wrapped in a consistent success/data/message/errors format.
+- User gameplay/admin state lives on users, while public gameplay stats live on player_profiles.
+- Dice rolls are generated on the server; client dice data is treated as visual metadata only.
+- Dice Table poker-dice evaluation is isolated in App\Services\Games\DiceTable\PokerDiceEvaluator.
+- Blocked users are denied protected API gameplay/profile endpoints through EnsureUserIsNotBlocked.
+- Admin visible labels are routed through lang/en/admin.php.
+- MySQL/MariaDB is configured in .env.example. The installer-created SQLite database file was removed and ignored.
+
+Commands run:
+- composer create-project laravel/laravel temporary-folder --no-interaction
+- composer require laravel/sanctum filament/filament --no-interaction --ignore-platform-req=ext-zip
+- php artisan install:api --without-migration-prompt --no-interaction
+- php artisan filament:install --panels --no-interaction
+- php artisan make:filament-resource User --simple --force --no-interaction
+- php artisan make:filament-widget AdminStatsOverview --stats-overview --force --no-interaction
+- php artisan make:filament-widget RecentlyActiveUsers --table --force --no-interaction
+- php artisan make:filament-page GeneralStats --force --no-interaction
+- composer update --lock --no-install --no-interaction --ignore-platform-req=ext-zip
+
+Important notes:
+- Laravel 13 create-project automatically ran its default post-create SQLite migration in the temporary skeleton folder. That generated SQLite file was copied with the skeleton, then removed from this repository because this project targets MySQL/MariaDB and migrations should be run manually.
+- The local PHP CLI is missing ext-zip. Composer required --ignore-platform-req=ext-zip for Filament installation here. Enable PHP's zip extension before running a clean composer install without that override.
+- No project seeders were executed.
+- No project tests were executed.
+- New project migrations were not executed manually.
+
+Manual commands to run next:
+- composer install
+- php artisan key:generate
+- php artisan migrate
+- php artisan db:seed
+- php artisan make:filament-user
+- npm install
+- npm run build
+
+Date: 2026-06-01
+
+Summary:
+- Added configurable Godot API client header validation.
+- Added optional HMAC request signature validation.
+- Added named API rate limits for login, register, ping, dice rolls, session actions, and default API traffic.
+- Improved blocked-user middleware response and kept it on protected game endpoints.
+- Added generic dice roll endpoints for standalone rolls and session-bound rolls.
+- Updated Dice Table rolls so official results are numeric and poker symbols live in interpreted_results.
+- Added dice_sides and interpreted_results to dice_rolls.
+- Added API Testing admin page for exercising existing endpoints from Filament without Postman.
+- Added Game Session Stats and Dice Stats admin pages.
+- Improved dashboard stats and recently active users widget with filters.
+- Added language selector page and cookie-based locale middleware. Default locale is Spanish with English fallback.
+- Updated README.md as Godot integration documentation.
+- Updated todo.txt with current priorities.
+
+Main files created or modified:
+- config/games-api.php
+- .env.example
+- bootstrap/app.php
+- routes/api.php
+- routes/web.php
+- app/Providers/AppServiceProvider.php
+- app/Http/Middleware/EnsureValidGameClient.php
+- app/Http/Middleware/EnsureUserIsNotBlocked.php
+- app/Http/Middleware/SetLocaleFromCookie.php
+- app/Http/Requests/Api/V1/RollDiceRequest.php
+- app/Http/Controllers/Api/V1/DiceRollController.php
+- app/Http/Resources/Api/V1/DiceRollResource.php
+- app/Models/DiceRoll.php
+- app/Services/Games/DiceTable/DiceRollService.php
+- app/Services/Games/DiceTable/PokerDiceEvaluator.php
+- app/Filament/Pages/ApiTesting.php
+- app/Filament/Pages/LanguageSettings.php
+- app/Filament/Pages/GameSessionStats.php
+- app/Filament/Pages/DiceStats.php
+- app/Filament/Pages/DiceTableStats.php
+- app/Filament/Widgets/AdminStatsOverview.php
+- app/Filament/Widgets/RecentlyActiveUsers.php
+- database/migrations/2026_06_01_150000_add_generic_dice_fields_to_dice_rolls_table.php
+- lang/en/admin.php
+- lang/es/admin.php
+- README.md
+- todo.txt
+
+Technical decisions:
+- EnsureValidGameClient is applied to the whole /api/v1 group, including login and register, so Godot must send headers from the start.
+- HMAC is implemented but disabled by default for development speed.
+- Standalone generic rolls return server-generated results but are not persisted. Session dice rolls and Dice Table rolls are persisted and create game events.
+- Poker dice official result is numeric. interpreted_results stores symbols for UI.
+- API Testing masks Authorization headers and does not persist responses or tokens in the database.
+- The admin language selector stores the locale in a browser cookie named games_locale.
+
+Commands run:
+- php artisan route:list --path=api/v1
+- php artisan route:list --path=admin
+- php -l over project PHP files
+- php artisan view:cache
+- php artisan view:clear
+
+Not run:
+- Seeders were not executed.
+- Tests were not executed.
+- Project migrations were not executed.
