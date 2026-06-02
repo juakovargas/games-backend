@@ -2,12 +2,16 @@
 
 namespace App\Filament\Pages;
 
+use App\Models\ApiTestLog;
+use App\Models\Game;
 use BackedEnum;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Http\Request as HttpRequest;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Session;
 use Illuminate\Support\Str;
 
@@ -27,11 +31,15 @@ class ApiTesting extends Page
 
     public string $gameClient = 'godot';
 
-    public string $gameId = 'dice-table';
+    public string $gameHeaderId = 'dice-table';
 
     public string $appVersion = '0.1.0';
 
     public string $requestId = '';
+
+    public ?string $selectedGameId = null;
+
+    public string $selectedGroup = 'auth';
 
     public string $selectedEndpoint = 'auth.login';
 
@@ -64,11 +72,29 @@ class ApiTesting extends Page
         $this->requestId = (string) Str::uuid();
         $this->email = 'player@example.com';
         $this->password = 'password123';
+
+        $this->selectGameFromRequest();
+        $this->selectEndpointFromRequest();
+        $this->ensureEndpointSelection();
+        $this->loadSampleBody();
+    }
+
+    public function updatedSelectedGameId(): void
+    {
+        $this->syncSelectedGame();
+        $this->ensureEndpointSelection();
+        $this->loadSampleBody();
+    }
+
+    public function updatedSelectedGroup(): void
+    {
+        $this->selectFirstEndpointForGroup();
         $this->loadSampleBody();
     }
 
     public function updatedSelectedEndpoint(): void
     {
+        $this->ensureEndpointSelection();
         $this->loadSampleBody();
     }
 
@@ -95,12 +121,13 @@ class ApiTesting extends Page
 
     public function loginApi(): void
     {
+        $this->selectedGroup = 'auth';
         $this->selectedEndpoint = 'auth.login';
         $this->bodyJson = json_encode([
             'email' => $this->email,
             'password' => $this->password,
             'device_name' => 'filament-api-testing',
-        ], JSON_PRETTY_PRINT);
+        ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
 
         $this->sendRequest();
 
@@ -113,7 +140,10 @@ class ApiTesting extends Page
 
     public function loadSampleBody(): void
     {
-        $this->bodyJson = json_encode($this->sampleBody($this->selectedEndpoint), JSON_PRETTY_PRINT);
+        $this->bodyJson = json_encode(
+            $this->sampleBody($this->selectedEndpoint),
+            JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES,
+        );
     }
 
     public function generateRequestId(): void
@@ -123,9 +153,15 @@ class ApiTesting extends Page
 
     public function sendRequest(): void
     {
-        $endpoint = $this->endpoints()[$this->selectedEndpoint] ?? null;
+        $endpoint = $this->currentEndpoint();
 
-        if (! $endpoint) {
+        if ($endpoint === []) {
+            $this->lastResult = [
+                'status' => null,
+                'elapsed_ms' => null,
+                'raw' => __('admin.api_testing.no_endpoint_available'),
+            ];
+
             return;
         }
 
@@ -133,7 +169,32 @@ class ApiTesting extends Page
 
         $method = $endpoint['method'];
         $path = $this->resolvePath($endpoint['path']);
-        $body = in_array($method, ['GET', 'HEAD'], true) ? null : ($this->bodyJson ?: '{}');
+        $requestBody = null;
+        $body = null;
+
+        if (! in_array($method, ['GET', 'HEAD'], true)) {
+            $body = $this->bodyJson ?: '{}';
+            $requestBody = json_decode($body, true);
+
+            if (json_last_error() !== JSON_ERROR_NONE) {
+                $this->lastResult = [
+                    'endpoint_key' => $this->selectedEndpoint,
+                    'method' => $method,
+                    'url' => $path,
+                    'full_url' => url($path),
+                    'headers' => $this->maskedHeaders($this->headers((bool) ($endpoint['auth'] ?? false))),
+                    'body' => null,
+                    'status' => null,
+                    'elapsed_ms' => null,
+                    'json' => null,
+                    'raw' => json_last_error_msg(),
+                    'success' => false,
+                ];
+
+                return;
+            }
+        }
+
         $headers = $this->headers((bool) ($endpoint['auth'] ?? false));
         $server = $this->serverHeaders($headers);
         $startedAt = microtime(true);
@@ -144,47 +205,302 @@ class ApiTesting extends Page
             $elapsedMs = (int) round((microtime(true) - $startedAt) * 1000);
             $content = $response->getContent();
             $decoded = json_decode($content, true);
+            $responseBody = json_last_error() === JSON_ERROR_NONE ? $decoded : ['raw' => $content];
+            $status = $response->getStatusCode();
 
             $this->lastResult = [
+                'endpoint_key' => $this->selectedEndpoint,
+                'endpoint_label' => $this->endpointLabel($endpoint, $this->selectedEndpoint),
                 'method' => $method,
                 'url' => $path,
+                'full_url' => url($path),
                 'headers' => $this->maskedHeaders($headers),
-                'body' => $body ? json_decode($body, true) : null,
-                'status' => $response->getStatusCode(),
+                'body' => $requestBody,
+                'status' => $status,
                 'elapsed_ms' => $elapsedMs,
                 'json' => json_last_error() === JSON_ERROR_NONE ? $decoded : null,
                 'raw' => $content,
+                'success' => $status >= 200 && $status < 300,
             ];
+
+            $this->recordApiTestLog($endpoint, $path, $headers, $requestBody, $status, $responseBody, $elapsedMs);
         } catch (\Throwable $exception) {
+            $elapsedMs = (int) round((microtime(true) - $startedAt) * 1000);
+
             $this->lastResult = [
+                'endpoint_key' => $this->selectedEndpoint,
+                'endpoint_label' => $this->endpointLabel($endpoint, $this->selectedEndpoint),
                 'method' => $method,
                 'url' => $path,
+                'full_url' => url($path),
                 'headers' => $this->maskedHeaders($headers),
-                'body' => $body ? json_decode($body, true) : null,
+                'body' => $requestBody,
                 'status' => 500,
-                'elapsed_ms' => (int) round((microtime(true) - $startedAt) * 1000),
+                'elapsed_ms' => $elapsedMs,
                 'json' => null,
                 'raw' => $exception->getMessage(),
+                'success' => false,
             ];
+
+            $this->recordApiTestLog(
+                $endpoint,
+                $path,
+                $headers,
+                $requestBody,
+                500,
+                ['message' => $exception->getMessage()],
+                $elapsedMs,
+            );
         }
     }
 
-    public function endpointGroups(): array
+    public function clearTestLogs(): void
     {
-        return collect($this->endpoints())
-            ->groupBy('group')
-            ->map(fn ($items) => $items->mapWithKeys(fn (array $endpoint, string $key): array => [
-                $key => $endpoint['method'] . ' ' . $endpoint['path'],
-            ])->all())
-            ->mapWithKeys(fn (array $endpoints, string $group): array => [
-                __("admin.api_testing.groups.{$group}") => $endpoints,
+        if (! $this->hasApiTestLogsTable()) {
+            Notification::make()
+                ->title(__('admin.api_testing.logs_unavailable'))
+                ->warning()
+                ->send();
+
+            return;
+        }
+
+        ApiTestLog::query()->where('is_test', true)->delete();
+
+        Notification::make()
+            ->title(__('admin.api_testing.logs_cleared'))
+            ->success()
+            ->send();
+    }
+
+    public function gameOptions(): array
+    {
+        return Game::query()
+            ->where('is_active', true)
+            ->orderBy('name')
+            ->pluck('name', 'id')
+            ->mapWithKeys(fn (string $name, int $id): array => [(string) $id => $name])
+            ->all();
+    }
+
+    public function groupOptions(): array
+    {
+        return collect($this->availableEndpoints())
+            ->pluck('group')
+            ->unique()
+            ->mapWithKeys(fn (string $group): array => [$group => __("admin.api_testing.groups.{$group}")])
+            ->all();
+    }
+
+    public function endpointOptions(): array
+    {
+        return collect($this->availableEndpoints())
+            ->filter(fn (array $endpoint): bool => $endpoint['group'] === $this->selectedGroup)
+            ->mapWithKeys(fn (array $endpoint, string $key): array => [
+                $key => $endpoint['method'] . ' ' . $this->endpointLabel($endpoint, $key),
             ])
             ->all();
     }
 
     public function currentEndpoint(): array
     {
-        return $this->endpoints()[$this->selectedEndpoint];
+        $endpoints = $this->availableEndpoints();
+
+        if ($endpoints === []) {
+            return [];
+        }
+
+        if (! array_key_exists($this->selectedEndpoint, $endpoints)) {
+            $this->selectedEndpoint = array_key_first($endpoints);
+        }
+
+        $endpoint = $endpoints[$this->selectedEndpoint];
+        $this->selectedGroup = $endpoint['group'];
+
+        return $endpoint;
+    }
+
+    public function requestPreview(): array
+    {
+        $endpoint = $this->currentEndpoint();
+
+        if ($endpoint === []) {
+            return [];
+        }
+
+        $method = $endpoint['method'];
+        $path = $this->resolvePath($endpoint['path']);
+        $body = null;
+
+        if (! in_array($method, ['GET', 'HEAD'], true)) {
+            $body = json_decode($this->bodyJson ?: '{}', true);
+            $body = json_last_error() === JSON_ERROR_NONE ? $body : ['_invalid_json' => json_last_error_msg()];
+        }
+
+        return [
+            'method' => $method,
+            'url' => url($path),
+            'headers' => $this->maskedHeaders($this->headers((bool) ($endpoint['auth'] ?? false))),
+            'body' => $body,
+        ];
+    }
+
+    public function latestTestLogs(): Collection
+    {
+        if (! $this->hasApiTestLogsTable()) {
+            return collect();
+        }
+
+        return ApiTestLog::query()
+            ->with(['user:id,name,email', 'game:id,name,code'])
+            ->latest('executed_at')
+            ->limit(10)
+            ->get();
+    }
+
+    public function baseUrl(): string
+    {
+        return url('/api/v1');
+    }
+
+    public function environmentName(): string
+    {
+        return (string) config('app.env');
+    }
+
+    public function selectedGameName(): string
+    {
+        if (filled($this->selectedGameId)) {
+            $game = Game::query()->whereKey($this->selectedGameId)->first(['name', 'code']);
+
+            if ($game) {
+                return "{$game->name} ({$game->code})";
+            }
+        }
+
+        return $this->gameCode;
+    }
+
+    public function responseJsonForDisplay(): string
+    {
+        if ($this->lastResult === []) {
+            return '';
+        }
+
+        $payload = data_get($this->lastResult, 'json');
+
+        if ($payload === null) {
+            $payload = data_get($this->lastResult, 'raw');
+        }
+
+        return json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) ?: (string) $payload;
+    }
+
+    private function selectGameFromRequest(): void
+    {
+        $game = null;
+        $gameId = request('game_id');
+        $gameCode = request('game');
+
+        if (filled($gameId)) {
+            $game = Game::query()->whereKey($gameId)->first();
+        }
+
+        if (! $game && filled($gameCode)) {
+            $game = Game::query()->where('code', $gameCode)->first();
+        }
+
+        $game ??= Game::query()
+            ->where('code', config('games-api.default_game', 'dice-table'))
+            ->first();
+
+        $game ??= Game::query()->where('is_active', true)->orderBy('name')->first();
+
+        if ($game) {
+            $this->selectedGameId = (string) $game->id;
+            $this->gameCode = $game->code;
+            $this->gameHeaderId = $game->code;
+        }
+    }
+
+    private function selectEndpointFromRequest(): void
+    {
+        $endpoint = request('endpoint');
+
+        if (filled($endpoint)) {
+            $this->selectedEndpoint = (string) $endpoint;
+        }
+    }
+
+    private function syncSelectedGame(): void
+    {
+        $game = filled($this->selectedGameId)
+            ? Game::query()->whereKey($this->selectedGameId)->first()
+            : null;
+
+        if (! $game) {
+            $this->gameCode = (string) config('games-api.default_game', 'dice-table');
+            $this->gameHeaderId = $this->gameCode;
+
+            return;
+        }
+
+        $this->gameCode = $game->code;
+        $this->gameHeaderId = $game->code;
+    }
+
+    private function ensureEndpointSelection(): void
+    {
+        $groups = $this->groupOptions();
+
+        if ($groups === []) {
+            return;
+        }
+
+        if (! array_key_exists($this->selectedGroup, $groups)) {
+            $this->selectedGroup = array_key_first($groups);
+        }
+
+        $endpoints = $this->endpointOptions();
+
+        if ($endpoints === []) {
+            $this->selectFirstEndpointForGroup();
+
+            return;
+        }
+
+        if (! array_key_exists($this->selectedEndpoint, $endpoints)) {
+            $this->selectedEndpoint = array_key_first($endpoints);
+        }
+    }
+
+    private function selectFirstEndpointForGroup(): void
+    {
+        $endpoints = $this->endpointOptions();
+
+        if ($endpoints !== []) {
+            $this->selectedEndpoint = array_key_first($endpoints);
+
+            return;
+        }
+
+        $all = $this->availableEndpoints();
+
+        if ($all !== []) {
+            $this->selectedEndpoint = array_key_first($all);
+            $this->selectedGroup = $all[$this->selectedEndpoint]['group'];
+        }
+    }
+
+    private function availableEndpoints(): array
+    {
+        return collect($this->endpoints())
+            ->filter(function (array $endpoint): bool {
+                $gameCode = $endpoint['game_code'] ?? null;
+
+                return $gameCode === null || $gameCode === $this->gameCode;
+            })
+            ->all();
     }
 
     private function endpoints(): array
@@ -205,12 +521,19 @@ class ApiTesting extends Page
             'sessions.leave' => ['group' => 'sessions', 'method' => 'POST', 'path' => '/api/v1/sessions/{uuid}/leave', 'auth' => true],
             'sessions.start' => ['group' => 'sessions', 'method' => 'POST', 'path' => '/api/v1/sessions/{uuid}/start', 'auth' => true],
             'sessions.finish' => ['group' => 'sessions', 'method' => 'POST', 'path' => '/api/v1/sessions/{uuid}/finish', 'auth' => true],
-            'dice.generic' => ['group' => 'dice', 'method' => 'POST', 'path' => '/api/v1/dice/roll', 'auth' => true],
+            'dice.generic_10d20' => ['group' => 'dice', 'method' => 'POST', 'path' => '/api/v1/dice/roll', 'auth' => true],
+            'dice.generic_5d4' => ['group' => 'dice', 'method' => 'POST', 'path' => '/api/v1/dice/roll', 'auth' => true],
+            'dice.poker' => ['group' => 'dice', 'method' => 'POST', 'path' => '/api/v1/dice/roll', 'auth' => true],
             'dice.session' => ['group' => 'dice', 'method' => 'POST', 'path' => '/api/v1/sessions/{uuid}/dice/roll', 'auth' => true],
-            'dice_table.roll' => ['group' => 'dice_table', 'method' => 'POST', 'path' => '/api/v1/dice-table/sessions/{uuid}/roll', 'auth' => true],
-            'dice_table.rolls' => ['group' => 'dice_table', 'method' => 'GET', 'path' => '/api/v1/dice-table/sessions/{uuid}/rolls', 'auth' => true],
-            'dice_table.stats' => ['group' => 'dice_table', 'method' => 'GET', 'path' => '/api/v1/dice-table/me/stats', 'auth' => true],
+            'dice_table.roll' => ['group' => 'dice_table', 'method' => 'POST', 'path' => '/api/v1/dice-table/sessions/{uuid}/roll', 'auth' => true, 'game_code' => 'dice-table'],
+            'dice_table.rolls' => ['group' => 'dice_table', 'method' => 'GET', 'path' => '/api/v1/dice-table/sessions/{uuid}/rolls', 'auth' => true, 'game_code' => 'dice-table'],
+            'dice_table.stats' => ['group' => 'dice_table', 'method' => 'GET', 'path' => '/api/v1/dice-table/me/stats', 'auth' => true, 'game_code' => 'dice-table'],
         ];
+    }
+
+    private function endpointLabel(array $endpoint, string $key): string
+    {
+        return __("admin.api_testing.endpoints.{$key}");
     }
 
     private function sampleBody(string $endpoint): array
@@ -220,6 +543,7 @@ class ApiTesting extends Page
                 'name' => 'Player One',
                 'email' => 'player@example.com',
                 'password' => 'password123',
+                'password_confirmation' => 'password123',
                 'device_name' => 'godot',
             ],
             'auth.login' => [
@@ -243,18 +567,19 @@ class ApiTesting extends Page
                 'winner_user_id' => null,
                 'result_summary' => [],
             ],
-            'dice.generic' => [
+            'dice.generic_10d20' => [
                 'dice_count' => 10,
                 'sides' => 20,
                 'dice_type' => 'standard',
                 'client_seed' => 'filament',
             ],
-            'dice.session' => [
+            'dice.generic_5d4' => [
                 'dice_count' => 5,
-                'sides' => 6,
+                'sides' => 4,
                 'dice_type' => 'standard',
+                'client_seed' => 'filament',
             ],
-            'dice_table.roll' => [
+            'dice.poker', 'dice.session', 'dice_table.roll' => [
                 'dice_count' => 5,
                 'sides' => 6,
                 'dice_type' => 'poker',
@@ -279,7 +604,7 @@ class ApiTesting extends Page
             'Accept' => 'application/json',
             'Content-Type' => 'application/json',
             'X-Game-Client' => $this->gameClient,
-            'X-Game-Id' => $this->gameId,
+            'X-Game-Id' => $this->gameHeaderId,
             'X-App-Version' => $this->appVersion,
             'X-Request-Id' => $this->requestId,
         ];
@@ -310,9 +635,98 @@ class ApiTesting extends Page
     private function maskedHeaders(array $headers): array
     {
         if (isset($headers['Authorization'])) {
-            $headers['Authorization'] = 'Bearer ' . Str::mask($this->apiToken, '*', 8, max(strlen($this->apiToken) - 12, 0));
+            $headers['Authorization'] = 'Bearer ' . $this->maskToken($this->apiToken);
         }
 
         return $headers;
+    }
+
+    private function recordApiTestLog(
+        array $endpoint,
+        string $path,
+        array $headers,
+        ?array $requestBody,
+        ?int $responseStatus,
+        mixed $responseBody,
+        ?int $durationMs,
+    ): void {
+        if (! $this->hasApiTestLogsTable()) {
+            return;
+        }
+
+        ApiTestLog::query()->create([
+            'user_id' => auth()->id(),
+            'game_id' => filled($this->selectedGameId) ? (int) $this->selectedGameId : null,
+            'endpoint_key' => $this->selectedEndpoint,
+            'method' => $endpoint['method'],
+            'url' => url($path),
+            'request_headers' => $this->sanitizePayload($headers),
+            'request_body' => $this->sanitizePayload($requestBody),
+            'response_status' => $responseStatus,
+            'response_body' => $this->sanitizePayload($responseBody),
+            'duration_ms' => $durationMs,
+            'is_test' => true,
+            'executed_at' => now(),
+        ]);
+
+        $this->pruneTestLogs();
+    }
+
+    private function pruneTestLogs(): void
+    {
+        if (! $this->hasApiTestLogsTable()) {
+            return;
+        }
+
+        $idsToDelete = ApiTestLog::query()
+            ->where('is_test', true)
+            ->latest('executed_at')
+            ->skip(100)
+            ->take(1000)
+            ->pluck('id');
+
+        if ($idsToDelete->isNotEmpty()) {
+            ApiTestLog::query()->whereKey($idsToDelete)->delete();
+        }
+    }
+
+    private function sanitizePayload(mixed $payload): mixed
+    {
+        if (! is_array($payload)) {
+            return $payload;
+        }
+
+        $sanitized = [];
+
+        foreach ($payload as $key => $value) {
+            $normalizedKey = Str::lower((string) $key);
+
+            if (Str::contains($normalizedKey, ['authorization', 'password', 'token', 'secret'])) {
+                $sanitized[$key] = is_string($value) ? $this->maskToken($value) : '[filtered]';
+                continue;
+            }
+
+            $sanitized[$key] = is_array($value) ? $this->sanitizePayload($value) : $value;
+        }
+
+        return $sanitized;
+    }
+
+    private function maskToken(string $token): string
+    {
+        if ($token === '') {
+            return '[empty]';
+        }
+
+        if (strlen($token) <= 12) {
+            return Str::mask($token, '*', 2);
+        }
+
+        return Str::mask($token, '*', 8, max(strlen($token) - 12, 0));
+    }
+
+    private function hasApiTestLogsTable(): bool
+    {
+        return Schema::hasTable('api_test_logs');
     }
 }

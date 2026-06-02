@@ -2,9 +2,14 @@
 
 namespace App\Filament\Resources\Games;
 
+use App\Filament\Pages\ApiTesting;
+use App\Filament\Pages\GeneralStats;
+use App\Filament\Resources\DiceRolls\DiceRollResource;
 use App\Filament\Resources\Games\Pages\ManageGames;
+use App\Filament\Resources\GameSessions\GameSessionResource;
 use App\Models\Game;
 use BackedEnum;
+use Filament\Actions\Action;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\DeleteBulkAction;
@@ -99,6 +104,43 @@ class GameResource extends Resource
                     ->label(__('admin.fields.is_active')),
             ])
             ->recordActions([
+                Action::make('view_statistics')
+                    ->label(__('admin.actions.view_statistics'))
+                    ->icon(Heroicon::OutlinedChartBar)
+                    ->button()
+                    ->url(fn (Game $record): string => GeneralStats::getUrl([
+                        'game_id' => $record->id,
+                        'game' => $record->code,
+                    ])),
+                Action::make('test_api')
+                    ->label(__('admin.actions.test_api'))
+                    ->icon(Heroicon::OutlinedCommandLine)
+                    ->button()
+                    ->color('warning')
+                    ->url(fn (Game $record): string => ApiTesting::getUrl([
+                        'game_id' => $record->id,
+                        'game' => $record->code,
+                    ])),
+                Action::make('view_sessions')
+                    ->label(__('admin.actions.view_sessions'))
+                    ->icon(Heroicon::OutlinedPlayCircle)
+                    ->button()
+                    ->color('info')
+                    ->url(fn (Game $record): string => GameSessionResource::getUrl('index', [
+                        'filters' => ['game_id' => ['value' => $record->id]],
+                        'game_id' => $record->id,
+                        'game' => $record->code,
+                    ])),
+                Action::make('view_dice_rolls')
+                    ->label(__('admin.actions.view_dice_rolls'))
+                    ->icon(Heroicon::OutlinedCubeTransparent)
+                    ->button()
+                    ->color('success')
+                    ->url(fn (Game $record): string => DiceRollResource::getUrl('index', [
+                        'filters' => ['game_id' => ['value' => $record->id]],
+                        'game_id' => $record->id,
+                        'game' => $record->code,
+                    ])),
                 EditAction::make(),
                 DeleteAction::make(),
             ])

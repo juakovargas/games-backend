@@ -126,7 +126,7 @@ Technical decisions:
 - Standalone generic rolls return server-generated results but are not persisted. Session dice rolls and Dice Table rolls are persisted and create game events.
 - Poker dice official result is numeric. interpreted_results stores symbols for UI.
 - API Testing masks Authorization headers and does not persist responses or tokens in the database.
-- The admin language selector stores the locale in a browser cookie named games_locale.
+- The admin language selector stores the locale in a browser cookie named games_backend_locale.
 
 Commands run:
 - php artisan route:list --path=api/v1
@@ -134,6 +134,84 @@ Commands run:
 - php -l over project PHP files
 - php artisan view:cache
 - php artisan view:clear
+
+Not run:
+- Seeders were not executed.
+- Tests were not executed.
+- Project migrations were not executed.
+
+Date: 2026-06-02
+
+Summary:
+- Fixed API Testing endpoint selection so invalid or stale selectedEndpoint values no longer trigger undefined array key errors.
+- Redesigned API Testing with game, group, endpoint, common header, request, response, and history sections.
+- Added multi-game support to API Testing through active games and query parameters.
+- Added sanitized API test history with the new api_test_logs table and ApiTestLog model.
+- Moved language switching into the Filament topbar and changed persistence to the games_backend_locale cookie.
+- Removed the standalone language page from the Filament page registry.
+- Improved General Statistics, Session Statistics, Dice Statistics, and Dice Table Statistics with metric cards, filters, tables, and simple visual distributions.
+- Added Games actions for statistics, API testing, sessions, and dice rolls.
+- Improved Game Modes and related resource filters for game context.
+- Updated README.md for Godot and admin API Testing usage.
+- Updated todo.txt with the next integration steps.
+
+Main files created or modified:
+- app/Filament/Pages/ApiTesting.php
+- app/Filament/Pages/GeneralStats.php
+- app/Filament/Pages/GameSessionStats.php
+- app/Filament/Pages/DiceStats.php
+- app/Filament/Pages/DiceTableStats.php
+- app/Filament/Resources/Games/GameResource.php
+- app/Filament/Resources/GameModes/GameModeResource.php
+- app/Filament/Resources/GameSessions/GameSessionResource.php
+- app/Filament/Resources/DiceRolls/DiceRollResource.php
+- app/Filament/Resources/GameSessions/Pages/ManageGameSessions.php
+- app/Filament/Resources/DiceRolls/Pages/ManageDiceRolls.php
+- app/Http/Middleware/SetLocaleFromCookie.php
+- app/Models/ApiTestLog.php
+- app/Providers/Filament/AdminPanelProvider.php
+- config/app.php
+- database/migrations/2026_06_02_000000_create_api_test_logs_table.php
+- lang/es/admin.php
+- lang/en/admin.php
+- resources/views/components/metric-card.blade.php
+- resources/views/components/stats-table.blade.php
+- resources/views/filament/components/locale-switcher.blade.php
+- resources/views/filament/pages/api-testing.blade.php
+- resources/views/filament/pages/general-stats.blade.php
+- resources/views/filament/pages/game-session-stats.blade.php
+- resources/views/filament/pages/dice-stats.blade.php
+- resources/views/filament/pages/dice-table-stats.blade.php
+- routes/web.php
+- README.md
+- work_done.txt
+- todo.txt
+
+Not run:
+- Seeders were not executed.
+- Tests were not executed.
+- Project migrations were not executed.
+
+Date: 2026-06-02
+
+UI polish follow-up:
+- Reworked API Testing into Filament sections with request/response cards, badges, selects, action buttons, validation display, and a history table.
+- Replaced the topbar language native select with a Filament dropdown-style switcher.
+- Polished statistics views with Filament-styled metric cards, tables, badges, filters, and empty states.
+- Kept the API Testing endpoint guard for stale selections to avoid undefined array key errors.
+
+Not run:
+- Seeders were not executed.
+- Tests were not executed.
+- Project migrations were not executed.
+
+Date: 2026-06-02
+
+Statistics dashboard rebuild:
+- Replaced the four old statistics pages with dashboard layouts for General, Sessions, Dice, and Dice Table.
+- Added KPI grids, Filament-styled chart panels, useful tables, badges, compact dice results, and visual empty states.
+- Added General user country distribution from player_profiles.country; it shows an empty state until country data exists.
+- Kept the work scoped to statistics UI/data queries and shared dashboard components.
 
 Not run:
 - Seeders were not executed.

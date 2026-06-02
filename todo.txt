@@ -1,15 +1,12 @@
-1. Conectar Godot al login con las cabeceras obligatorias.
-2. Conectar Godot a /me/ping.
-3. Conectar Godot a /api/v1/dice/roll.
-4. Conectar Godot a creación y consulta de sesión Dice Table.
-5. Crear pantalla Godot de configuración de servidor.
-6. Añadir amigos.
-7. Añadir chat entre amigos.
-8. Añadir chat en salas.
-9. Añadir WebSockets.
-10. Añadir logs avanzados de seguridad.
-11. Activar HMAC en staging y validar firma desde Godot.
-12. Añadir gráficos avanzados a estadísticas.
-13. Añadir ranking.
-14. Revisar persistencia de tiradas genéricas standalone si se quieren guardar fuera de sesión.
-15. Añadir pruebas automatizadas de middleware, rate limits y tiradas.
+1. Probar login desde API Testing.
+2. Probar tirada 10d20 desde API Testing.
+3. Probar tirada poker desde API Testing.
+4. Probar sesión Dice Table desde API Testing.
+5. Conectar Godot a ApiConfig.
+6. Conectar Godot a login.
+7. Conectar Godot a tirada genérica.
+8. Conectar Godot a sesión.
+9. Añadir amigos.
+10. Añadir chat.
+11. Añadir WebSockets.
+12. Activar HMAC en staging.

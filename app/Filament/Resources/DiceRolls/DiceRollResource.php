@@ -4,6 +4,7 @@ namespace App\Filament\Resources\DiceRolls;
 
 use App\Filament\Resources\DiceRolls\Pages\ManageDiceRolls;
 use App\Models\DiceRoll;
+use App\Models\Game;
 use BackedEnum;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\DeleteAction;
@@ -158,6 +159,13 @@ class DiceRollResource extends Resource
                     ->sortable(),
             ])
             ->filters([
+                SelectFilter::make('game_id')
+                    ->label(__('admin.fields.game'))
+                    ->options(fn (): array => Game::query()->orderBy('name')->pluck('name', 'id')->all())
+                    ->searchable()
+                    ->query(fn ($query, array $data) => filled($data['value'] ?? null)
+                        ? $query->whereHas('session', fn ($sessionQuery) => $sessionQuery->where('game_id', $data['value']))
+                        : $query),
                 SelectFilter::make('combination_name')
                     ->label(__('admin.fields.combination_name'))
                     ->options(self::combinationOptions()),

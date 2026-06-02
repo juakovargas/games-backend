@@ -65,6 +65,8 @@ Filament is available at:
 /admin
 ```
 
+The admin interface defaults to Spanish and has an English option in the topbar language selector. The selected language is stored for one year in the `games_backend_locale` cookie.
+
 If you do not use the seeder, create a Filament user and mark it as admin:
 
 ```bash
@@ -454,11 +456,23 @@ Filament admin includes:
 - Online/recent users table with filters.
 - CRUD resources for users, profiles, games, modes, sessions, participants, events, and dice rolls.
 - API Testing page at `/admin/api-testing`.
-- General statistics.
-- Game session statistics.
-- Dice statistics.
-- Dice Table statistics.
-- Language selector with cookie persistence.
+- General statistics with user, game, session, dice, and API test metrics.
+- Game session statistics with game/mode/status filters.
+- Dice statistics with game/type/sides/user filters.
+- Dice Table statistics with poker-combination, user, and session filters.
+- Games row actions for statistics, API testing, sessions, and dice rolls.
+- Game Modes game selector and game filter.
+- Topbar language selector with cookie persistence.
+
+## API Testing Admin
+
+Open `/admin/api-testing` from the Filament panel.
+
+Use it to select a game, endpoint group, and endpoint, then review the generated headers/body before executing a real request against the Laravel API. Selecting an endpoint reloads a valid example body for that endpoint.
+
+The page records the latest admin test calls in `api_test_logs` with `is_test=true`. Stored headers, request bodies, and responses are sanitized: authorization headers, passwords, tokens, and secrets are masked. This page helps validate endpoints quickly, but it does not replace Postman, automated tests, or real Godot integration.
+
+If a protected endpoint is selected, paste or create a Bearer token from the same page first. Use the session UUID field for session-specific endpoints.
 
 ## For Godot Integration
 

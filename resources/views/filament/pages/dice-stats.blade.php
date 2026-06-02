@@ -1,44 +1,183 @@
 <x-filament-panels::page>
-    <div class="grid gap-6 lg:grid-cols-2">
-        <x-stats-table :title="__('admin.stats.rolls_by_dice_type')" :rows="$this->rollsByDiceType()" first="item" second="total" />
-        <x-stats-table :title="__('admin.stats.rolls_by_sides')" :rows="$this->rollsBySides()" first="item" second="total" />
-        <x-stats-table :title="__('admin.stats.rolls_by_dice_count')" :rows="$this->rollsByDiceCount()" first="item" second="total" />
-        <x-stats-table :title="__('admin.stats.rolls_by_day')" :rows="$this->rollsByDay()" first="item" second="total" />
-        <x-stats-table :title="__('admin.stats.common_numeric_totals')" :rows="$this->commonNumericResultTotals()" first="item" second="total" />
-        <x-stats-table :title="__('admin.stats.top_users_by_dice_rolls')" :rows="$this->topUsersByRolls()" first="item" second="total" />
+    <div class="space-y-6">
+        <x-admin.filter-panel
+            :title="__('admin.stats.dice_dashboard_filters')"
+            :description="__('admin.stats.dice_dashboard_description')"
+        >
+            <label class="block">
+                <span class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ __('admin.fields.game') }}</span>
+                <x-filament::input.wrapper class="mt-1">
+                    <x-filament::input.select wire:model.live="selectedGameId">
+                        <option value="">{{ __('admin.stats.all_games') }}</option>
+                        @foreach ($this->gameOptions() as $id => $name)
+                            <option value="{{ $id }}">{{ $name }}</option>
+                        @endforeach
+                    </x-filament::input.select>
+                </x-filament::input.wrapper>
+            </label>
 
-        <section class="rounded-xl bg-white p-4 shadow-sm ring-1 ring-gray-950/5 dark:bg-gray-900 dark:ring-white/10 lg:col-span-2">
-            <h2 class="text-base font-semibold text-gray-950 dark:text-white">{{ __('admin.stats.latest_dice_rolls') }}</h2>
-            <div class="mt-4 overflow-x-auto">
-                <table class="w-full text-left text-sm">
-                    <thead class="text-xs uppercase text-gray-500 dark:text-gray-400">
-                        <tr>
-                            <th class="py-2 pe-4">{{ __('admin.fields.rolled_at') }}</th>
-                            <th class="py-2 pe-4">{{ __('admin.fields.email') }}</th>
-                            <th class="py-2 pe-4">{{ __('admin.fields.dice_type') }}</th>
-                            <th class="py-2 pe-4">{{ __('admin.fields.dice_count') }}</th>
-                            <th class="py-2 pe-4">{{ __('admin.fields.dice_sides') }}</th>
-                            <th class="py-2 pe-4">{{ __('admin.fields.result') }}</th>
-                        </tr>
-                    </thead>
-                    <tbody class="divide-y divide-gray-200 dark:divide-white/10">
-                        @forelse ($this->latestRolls() as $roll)
-                            <tr>
-                                <td class="py-2 pe-4">{{ $roll->rolled_at?->format('Y-m-d H:i') }}</td>
-                                <td class="py-2 pe-4">{{ $roll->user?->email ?? __('admin.common.empty') }}</td>
-                                <td class="py-2 pe-4">{{ $roll->dice_type }}</td>
-                                <td class="py-2 pe-4">{{ $roll->dice_count }}</td>
-                                <td class="py-2 pe-4">{{ $roll->dice_sides }}</td>
-                                <td class="py-2 pe-4">{{ implode(', ', $roll->result ?? []) }}</td>
-                            </tr>
-                        @empty
-                            <tr>
-                                <td class="py-3 text-gray-500 dark:text-gray-400" colspan="6">{{ __('admin.common.no_records') }}</td>
-                            </tr>
-                        @endforelse
-                    </tbody>
-                </table>
-            </div>
+            <label class="block">
+                <span class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ __('admin.fields.dice_type') }}</span>
+                <x-filament::input.wrapper class="mt-1">
+                    <x-filament::input.select wire:model.live="selectedDiceType">
+                        <option value="">{{ __('admin.stats.all_dice_types') }}</option>
+                        @foreach ($this->diceTypeOptions() as $type => $label)
+                            <option value="{{ $type }}">{{ $label }}</option>
+                        @endforeach
+                    </x-filament::input.select>
+                </x-filament::input.wrapper>
+            </label>
+
+            <label class="block">
+                <span class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ __('admin.fields.dice_sides') }}</span>
+                <x-filament::input.wrapper class="mt-1">
+                    <x-filament::input.select wire:model.live="selectedSides">
+                        <option value="">{{ __('admin.stats.all_sides') }}</option>
+                        @foreach ($this->sidesOptions() as $sides => $label)
+                            <option value="{{ $sides }}">{{ $label }}</option>
+                        @endforeach
+                    </x-filament::input.select>
+                </x-filament::input.wrapper>
+            </label>
+
+            <label class="block">
+                <span class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ __('admin.stats.period') }}</span>
+                <x-filament::input.wrapper class="mt-1">
+                    <x-filament::input.select wire:model.live="periodDays">
+                        @foreach ($this->periodOptions() as $days => $label)
+                            <option value="{{ $days }}">{{ $label }}</option>
+                        @endforeach
+                    </x-filament::input.select>
+                </x-filament::input.wrapper>
+            </label>
+        </x-admin.filter-panel>
+
+        <section class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            @foreach ($this->dashboardKpis() as $kpi)
+                <x-admin.kpi-card
+                    :label="$kpi['label']"
+                    :value="$kpi['value']"
+                    :description="$kpi['description']"
+                    :tone="$kpi['tone']"
+                    :icon="$kpi['icon']"
+                    :trend="$kpi['trend']"
+                />
+            @endforeach
+        </section>
+
+        <section class="grid gap-6 xl:grid-cols-2">
+            <x-admin.chart-panel
+                :title="__('admin.stats.rolls_by_day')"
+                :description="__('admin.stats.chart_rolls_daily_hint')"
+                type="line"
+                :data="$this->rollsByDayChart()"
+                :icon="\Filament\Support\Icons\Heroicon::OutlinedCalendarDays"
+            />
+            <x-admin.chart-panel
+                :title="__('admin.stats.rolls_by_dice_type')"
+                :description="__('admin.stats.chart_rolls_type_hint')"
+                type="doughnut"
+                :data="$this->diceTypeDistributionChart()"
+                :icon="\Filament\Support\Icons\Heroicon::OutlinedTag"
+            />
+            <x-admin.chart-panel
+                :title="__('admin.stats.rolls_by_sides')"
+                :description="__('admin.stats.chart_rolls_sides_hint')"
+                type="bar"
+                :data="$this->sidesDistributionChart()"
+                :icon="\Filament\Support\Icons\Heroicon::OutlinedNumberedList"
+            />
+            <x-admin.chart-panel
+                :title="__('admin.stats.rolls_by_dice_count')"
+                :description="__('admin.stats.chart_rolls_count_hint')"
+                type="bar"
+                :data="$this->diceCountDistributionChart()"
+                :icon="\Filament\Support\Icons\Heroicon::OutlinedRectangleGroup"
+            />
+        </section>
+
+        <x-admin.table-panel
+            :title="__('admin.stats.latest_dice_rolls')"
+            :description="__('admin.stats.latest_rolls_hint')"
+            :rows="$this->latestRolls()"
+            :columns="[__('admin.fields.roll_uuid'), __('admin.fields.game'), __('admin.fields.user'), __('admin.fields.session'), __('admin.fields.dice_type'), __('admin.fields.dice_count'), __('admin.fields.dice_sides'), __('admin.fields.result'), __('admin.fields.rolled_at')]"
+            min-width="76rem"
+            :icon="\Filament\Support\Icons\Heroicon::OutlinedCube"
+        >
+            @foreach ($this->latestRolls() as $roll)
+                <tr>
+                    <td class="px-3 py-3 font-mono text-xs">{{ $roll->roll_uuid }}</td>
+                    <td class="px-3 py-3">{{ $roll->session?->game?->name ?? __('admin.common.empty') }}</td>
+                    <td class="px-3 py-3">{{ $roll->user?->email ?? __('admin.common.guest') }}</td>
+                    <td class="px-3 py-3 font-mono text-xs">{{ $roll->session?->uuid ?? __('admin.common.empty') }}</td>
+                    <td class="px-3 py-3"><x-filament::badge color="gray">{{ $roll->dice_type ?? __('admin.common.empty') }}</x-filament::badge></td>
+                    <td class="px-3 py-3">{{ $roll->dice_count }}</td>
+                    <td class="px-3 py-3">{{ $roll->dice_sides }}</td>
+                    <td class="px-3 py-3">
+                        <div class="font-mono text-xs text-gray-950 dark:text-white">{{ $this->formatDiceResults($roll->result) }}</div>
+                        @if ($this->formatDiceResults($roll->interpreted_results) !== __('admin.common.empty'))
+                            <div class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ $this->formatDiceResults($roll->interpreted_results) }}</div>
+                        @endif
+                    </td>
+                    <td class="px-3 py-3">{{ $this->formatDateTime($roll->rolled_at) }}</td>
+                </tr>
+            @endforeach
+        </x-admin.table-panel>
+
+        <section class="grid gap-6 xl:grid-cols-2">
+            <x-admin.table-panel
+                :title="__('admin.stats.top_users_by_dice_rolls')"
+                :description="__('admin.stats.top_users_rolls_hint')"
+                :rows="$this->topUsersByRolls()"
+                :columns="[__('admin.fields.user'), __('admin.stats.total_rolls'), __('admin.stats.latest_roll'), __('admin.widgets.most_used_dice_type')]"
+                min-width="42rem"
+                :icon="\Filament\Support\Icons\Heroicon::OutlinedUserGroup"
+            >
+                @foreach ($this->topUsersByRolls() as $row)
+                    <tr>
+                        <td class="px-3 py-3 font-medium text-gray-950 dark:text-white">{{ $row['user'] }}</td>
+                        <td class="px-3 py-3">{{ $row['total_rolls'] }}</td>
+                        <td class="px-3 py-3">{{ $this->formatDateTime($row['latest_roll']) }}</td>
+                        <td class="px-3 py-3"><x-filament::badge color="gray">{{ $row['most_used_type'] }}</x-filament::badge></td>
+                    </tr>
+                @endforeach
+            </x-admin.table-panel>
+
+            <x-admin.table-panel
+                :title="__('admin.stats.rolls_by_dice_type')"
+                :description="__('admin.stats.rolls_by_type_hint')"
+                :rows="$this->rollsByDiceType()"
+                :columns="[__('admin.fields.dice_type'), __('admin.stats.total'), __('admin.stats.percentage'), __('admin.stats.latest_roll')]"
+                min-width="42rem"
+                :icon="\Filament\Support\Icons\Heroicon::OutlinedTag"
+            >
+                @foreach ($this->rollsByDiceType() as $row)
+                    <tr>
+                        <td class="px-3 py-3 font-medium text-gray-950 dark:text-white">{{ $row['dice_type'] }}</td>
+                        <td class="px-3 py-3">{{ $row['total'] }}</td>
+                        <td class="px-3 py-3"><x-filament::badge color="info">{{ $row['percentage'] }}</x-filament::badge></td>
+                        <td class="px-3 py-3">{{ $this->formatDateTime($row['latest_roll']) }}</td>
+                    </tr>
+                @endforeach
+            </x-admin.table-panel>
+
+            <x-admin.table-panel
+                :title="__('admin.stats.rolls_by_sides')"
+                :description="__('admin.stats.rolls_by_sides_hint')"
+                :rows="$this->rollsBySides()"
+                :columns="[__('admin.fields.dice_sides'), __('admin.stats.total'), __('admin.stats.average_dice_count'), __('admin.stats.latest_roll')]"
+                min-width="42rem"
+                :icon="\Filament\Support\Icons\Heroicon::OutlinedNumberedList"
+            >
+                @foreach ($this->rollsBySides() as $row)
+                    <tr>
+                        <td class="px-3 py-3 font-medium text-gray-950 dark:text-white">{{ $row['sides'] }}</td>
+                        <td class="px-3 py-3">{{ $row['total'] }}</td>
+                        <td class="px-3 py-3">{{ $row['average_dice_count'] }}</td>
+                        <td class="px-3 py-3">{{ $this->formatDateTime($row['latest_roll']) }}</td>
+                    </tr>
+                @endforeach
+            </x-admin.table-panel>
         </section>
     </div>
 </x-filament-panels::page>

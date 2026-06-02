@@ -9,12 +9,18 @@ use Symfony\Component\HttpFoundation\Response;
 
 class SetLocaleFromCookie
 {
+    public const COOKIE_NAME = 'games_backend_locale';
+
+    public const DEFAULT_LOCALE = 'es';
+
+    public const SUPPORTED_LOCALES = ['es', 'en'];
+
     public function handle(Request $request, Closure $next): Response
     {
-        $locale = $request->cookie('games_locale', config('app.locale', 'es'));
+        $locale = $request->cookie(self::COOKIE_NAME, self::DEFAULT_LOCALE);
 
-        if (! in_array($locale, ['en', 'es'], true)) {
-            $locale = 'es';
+        if (! in_array($locale, self::SUPPORTED_LOCALES, true)) {
+            $locale = self::DEFAULT_LOCALE;
         }
 
         App::setLocale($locale);

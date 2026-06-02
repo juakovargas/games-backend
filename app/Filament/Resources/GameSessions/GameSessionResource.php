@@ -134,7 +134,9 @@ class GameSessionResource extends Resource
             ->filters([
                 SelectFilter::make('game_id')
                     ->label(__('admin.fields.game'))
-                    ->relationship('game', 'name'),
+                    ->relationship('game', 'name')
+                    ->searchable()
+                    ->preload(),
                 SelectFilter::make('status')
                     ->label(__('admin.fields.status'))
                     ->options(self::statusOptions()),

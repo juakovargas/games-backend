@@ -117,7 +117,9 @@ class GameModeResource extends Resource
             ->filters([
                 SelectFilter::make('game_id')
                     ->label(__('admin.fields.game'))
-                    ->relationship('game', 'name'),
+                    ->relationship('game', 'name')
+                    ->searchable()
+                    ->preload(),
                 TernaryFilter::make('is_active')
                     ->label(__('admin.fields.is_active')),
             ])
