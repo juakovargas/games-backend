@@ -32,6 +32,8 @@ class GameSessionStats extends Page
 
     public string $periodDays = '30';
 
+    public bool $includeDemoData = false;
+
     public static function getNavigationGroup(): ?string
     {
         return __('admin.navigation.stats');
@@ -201,6 +203,16 @@ class GameSessionStats extends Page
             ->get();
     }
 
+    public function topSessionsByActivity(): Collection
+    {
+        return $this->sessionsFilteredQuery()
+            ->with(['game:id,name', 'mode:id,name'])
+            ->withCount(['participants', 'diceRolls'])
+            ->orderByDesc('last_activity_at')
+            ->limit(10)
+            ->get();
+    }
+
     public function sessionsByStatusRows(): Collection
     {
         return $this->sessionsBaseQuery()
@@ -251,6 +263,7 @@ class GameSessionStats extends Page
     private function applySessionFilters($query, bool $includeStatus = true)
     {
         $this->applyPeriod($query, 'game_sessions.created_at');
+        $this->applyDemoFilter($query, 'game_sessions.metadata');
 
         return $query
             ->when($this->selectedGameId, fn ($query) => $query->where('game_sessions.game_id', $this->selectedGameId))

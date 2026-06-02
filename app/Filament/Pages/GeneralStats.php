@@ -30,6 +30,8 @@ class GeneralStats extends Page
 
     public ?string $selectedGameId = null;
 
+    public bool $includeDemoData = false;
+
     public static function getNavigationGroup(): ?string
     {
         return __('admin.navigation.stats');
@@ -61,7 +63,7 @@ class GeneralStats extends Page
 
     public function dashboardKpis(): array
     {
-        $usersQuery = User::query()
+        $usersQuery = $this->usersQuery()
             ->when($this->selectedGameId, fn ($query) => $query->where('current_game_id', $this->selectedGameId));
         $sessionsQuery = $this->sessionsQuery(false);
         $diceRollsQuery = $this->diceRollsQuery(false);
@@ -69,8 +71,8 @@ class GeneralStats extends Page
         return [
             $this->kpi(__('admin.widgets.total_users'), (clone $usersQuery)->count(), __('admin.stats.kpi_total_users_hint'), 'info', Heroicon::OutlinedUsers),
             $this->kpi(__('admin.widgets.users_online'), (clone $usersQuery)->where('last_seen_at', '>=', now()->subMinutes(5))->count(), __('admin.stats.kpi_users_online_hint'), 'success', Heroicon::OutlinedSignal),
-            $this->kpi(__('admin.widgets.new_users_today'), User::query()->whereDate('created_at', today())->count(), __('admin.stats.kpi_new_users_today_hint'), 'info', Heroicon::OutlinedUserPlus),
-            $this->kpi(__('admin.widgets.new_users_this_week'), User::query()->where('created_at', '>=', now()->startOfWeek())->count(), __('admin.stats.kpi_new_users_week_hint'), 'info', Heroicon::OutlinedCalendarDays),
+            $this->kpi(__('admin.widgets.new_users_today'), $this->usersQuery()->whereDate('created_at', today())->count(), __('admin.stats.kpi_new_users_today_hint'), 'info', Heroicon::OutlinedUserPlus),
+            $this->kpi(__('admin.widgets.new_users_this_week'), $this->usersQuery()->where('created_at', '>=', now()->startOfWeek())->count(), __('admin.stats.kpi_new_users_week_hint'), 'info', Heroicon::OutlinedCalendarDays),
             $this->kpi(__('admin.widgets.active_games'), Game::query()->when($this->selectedGameId, fn ($query) => $query->whereKey($this->selectedGameId))->where('is_active', true)->count(), __('admin.stats.kpi_active_games_hint'), 'success', Heroicon::OutlinedPuzzlePiece),
             $this->kpi(__('admin.widgets.active_sessions'), (clone $sessionsQuery)->where('status', GameSession::STATUS_ACTIVE)->count(), __('admin.stats.kpi_active_sessions_hint'), 'success', Heroicon::OutlinedPlayCircle),
             $this->kpi(__('admin.widgets.total_dice_rolls'), (clone $diceRollsQuery)->count(), __('admin.stats.kpi_total_rolls_hint'), 'gray', Heroicon::OutlinedCube),
@@ -82,7 +84,7 @@ class GeneralStats extends Page
     {
         return $this->lineChart(
             __('admin.stats.new_users_by_day'),
-            $this->dailyCounts(User::query(), 'users.created_at'),
+            $this->dailyCounts($this->usersQuery(), 'users.created_at'),
             '#0ea5e9',
         );
     }
@@ -116,7 +118,7 @@ class GeneralStats extends Page
 
     public function latestUsers(): Collection
     {
-        return User::query()
+        return $this->usersQuery()
             ->with('playerProfile:id,user_id,display_name')
             ->when($this->selectedGameId, fn ($query) => $query->where('current_game_id', $this->selectedGameId))
             ->latest()
@@ -127,7 +129,7 @@ class GeneralStats extends Page
     public function latestDiceRolls(): Collection
     {
         return $this->diceRollsQuery()
-            ->with(['session.game:id,name', 'session:id,uuid,game_id', 'user:id,email'])
+            ->with(['game:id,name', 'session.game:id,name', 'session:id,uuid,game_id', 'user:id,email'])
             ->latest('rolled_at')
             ->limit(10)
             ->get();
@@ -135,33 +137,43 @@ class GeneralStats extends Page
 
     public function mostActiveGames(): Collection
     {
-        $start = $this->periodStart();
+        $sessions = DB::table('game_sessions')
+            ->selectRaw('game_id, COUNT(*) as sessions_count, MAX(last_activity_at) as latest_session_activity')
+            ->when($this->periodStart(), fn ($query, $start) => $query->where('created_at', '>=', $start))
+            ->when(! $this->includeDemoData, fn ($query) => $this->applyDemoFilter($query))
+            ->groupBy('game_id');
+
+        $rollGameColumn = $this->diceRollsHaveGameId()
+            ? 'COALESCE(dice_rolls.game_id, game_sessions.game_id)'
+            : 'game_sessions.game_id';
+
+        $rolls = DB::table('dice_rolls')
+            ->leftJoin('game_sessions', 'game_sessions.id', '=', 'dice_rolls.game_session_id')
+            ->selectRaw("{$rollGameColumn} as game_id, COUNT(DISTINCT dice_rolls.id) as dice_rolls_count, MAX(dice_rolls.rolled_at) as latest_roll_activity")
+            ->whereRaw("{$rollGameColumn} IS NOT NULL")
+            ->when($this->periodStart(), fn ($query, $start) => $query->where('dice_rolls.rolled_at', '>=', $start))
+            ->when(! $this->includeDemoData, fn ($query) => $this->applyDemoFilter($query, 'dice_rolls.metadata'))
+            ->groupBy(DB::raw($rollGameColumn));
+
+        $activeUsers = DB::table('game_participants')
+            ->join('game_sessions', 'game_sessions.id', '=', 'game_participants.game_session_id')
+            ->selectRaw('game_sessions.game_id as game_id, COUNT(DISTINCT game_participants.user_id) as active_users')
+            ->when($this->periodStart(), fn ($query, $start) => $query->where('game_sessions.created_at', '>=', $start))
+            ->when(! $this->includeDemoData, fn ($query) => $this->applyDemoFilter($query, 'game_sessions.metadata'))
+            ->groupBy('game_sessions.game_id');
 
         return DB::table('games')
-            ->leftJoin('game_sessions', function ($join) use ($start): void {
-                $join->on('game_sessions.game_id', '=', 'games.id');
-
-                if ($start) {
-                    $join->where('game_sessions.created_at', '>=', $start);
-                }
-            })
-            ->leftJoin('dice_rolls', function ($join) use ($start): void {
-                $join->on('dice_rolls.game_session_id', '=', 'game_sessions.id');
-
-                if ($start) {
-                    $join->where('dice_rolls.rolled_at', '>=', $start);
-                }
-            })
-            ->leftJoin('game_participants', 'game_participants.game_session_id', '=', 'game_sessions.id')
+            ->leftJoinSub($sessions, 'session_stats', 'session_stats.game_id', '=', 'games.id')
+            ->leftJoinSub($rolls, 'roll_stats', 'roll_stats.game_id', '=', 'games.id')
+            ->leftJoinSub($activeUsers, 'active_user_stats', 'active_user_stats.game_id', '=', 'games.id')
             ->selectRaw('
                 games.name as game,
-                COUNT(DISTINCT game_sessions.id) as sessions_count,
-                COUNT(DISTINCT dice_rolls.id) as dice_rolls_count,
-                COUNT(DISTINCT game_participants.user_id) as active_users,
-                MAX(game_sessions.last_activity_at) as latest_activity
+                COALESCE(session_stats.sessions_count, 0) as sessions_count,
+                COALESCE(roll_stats.dice_rolls_count, 0) as dice_rolls_count,
+                COALESCE(active_user_stats.active_users, 0) as active_users,
+                COALESCE(roll_stats.latest_roll_activity, session_stats.latest_session_activity) as latest_activity
             ')
             ->when($this->selectedGameId, fn ($query) => $query->where('games.id', $this->selectedGameId))
-            ->groupBy('games.id', 'games.name')
             ->orderByDesc('dice_rolls_count')
             ->orderByDesc('sessions_count')
             ->limit(10)
@@ -178,6 +190,7 @@ class GeneralStats extends Page
             ->join('users', 'users.id', '=', 'player_profiles.user_id')
             ->whereNotNull('player_profiles.country')
             ->where('player_profiles.country', '!=', '')
+            ->when(! $this->includeDemoData, fn ($query) => $this->applyDemoFilter($query, 'player_profiles.metadata'))
             ->when($this->selectedGameId, fn ($query) => $query->where('users.current_game_id', $this->selectedGameId));
 
         $total = (clone $query)->count();
@@ -223,7 +236,7 @@ class GeneralStats extends Page
 
     private function sessionsQuery(bool $includePeriod = true)
     {
-        $query = GameSession::query()
+        $query = $this->applyDemoFilter(GameSession::query())
             ->when($this->selectedGameId, fn ($query) => $query->where('game_id', $this->selectedGameId));
 
         return $includePeriod ? $this->applyPeriod($query, 'game_sessions.created_at') : $query;
@@ -231,10 +244,21 @@ class GeneralStats extends Page
 
     private function diceRollsQuery(bool $includePeriod = true)
     {
-        $query = DiceRoll::query()
-            ->when($this->selectedGameId, fn ($query) => $query->whereHas('session', fn ($sessionQuery) => $sessionQuery->where('game_id', $this->selectedGameId)));
+        $query = $this->applyDemoFilter(DiceRoll::query());
+        $this->applyDiceGameFilter($query, $this->selectedGameId);
 
         return $includePeriod ? $this->applyPeriod($query, 'dice_rolls.rolled_at') : $query;
+    }
+
+    private function usersQuery()
+    {
+        $query = User::query();
+
+        if (! $this->includeDemoData) {
+            $query->whereDoesntHave('playerProfile', fn ($profileQuery) => $profileQuery->where('metadata->is_demo', true));
+        }
+
+        return $query;
     }
 
     private function gameIdFromRequest(): ?string

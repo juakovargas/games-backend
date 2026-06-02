@@ -31,6 +31,8 @@ class DiceStats extends Page
 
     public string $periodDays = '30';
 
+    public bool $includeDemoData = false;
+
     public static function getNavigationGroup(): ?string
     {
         return __('admin.navigation.stats');
@@ -138,7 +140,7 @@ class DiceStats extends Page
     public function latestRolls(): Collection
     {
         return $this->diceRollsQuery()
-            ->with(['session.game:id,name', 'session:id,uuid,game_id', 'user:id,email'])
+            ->with(['game:id,name', 'session.game:id,name', 'session:id,uuid,game_id', 'user:id,email'])
             ->latest('rolled_at')
             ->limit(15)
             ->get();
@@ -157,7 +159,8 @@ class DiceStats extends Page
                 MAX(dice_rolls.rolled_at) as latest_roll
             ', [__('admin.common.guest')])
             ->when($this->periodStart(), fn ($query, $start) => $query->where('dice_rolls.rolled_at', '>=', $start))
-            ->when($this->selectedGameId, fn ($query) => $query->where('game_sessions.game_id', $this->selectedGameId))
+            ->when(! $this->includeDemoData, fn ($query) => $this->applyDemoFilter($query, 'dice_rolls.metadata'))
+            ->when($this->selectedGameId, fn ($query) => $this->applyDiceGameFilterToBuilder($query))
             ->when($this->selectedDiceType, fn ($query) => $query->where('dice_rolls.dice_type', $this->selectedDiceType))
             ->when($this->selectedSides, fn ($query) => $query->where('dice_rolls.dice_sides', $this->selectedSides))
             ->groupBy('dice_rolls.user_id', 'user')
@@ -219,12 +222,23 @@ class DiceStats extends Page
 
     private function diceRollsQuery()
     {
-        $query = DiceRoll::query()
-            ->when($this->selectedGameId, fn ($query) => $query->whereHas('session', fn ($sessionQuery) => $sessionQuery->where('game_id', $this->selectedGameId)))
+        $query = $this->applyDemoFilter(DiceRoll::query())
             ->when($this->selectedDiceType, fn ($query) => $query->where('dice_type', $this->selectedDiceType))
             ->when($this->selectedSides, fn ($query) => $query->where('dice_sides', $this->selectedSides));
+        $this->applyDiceGameFilter($query, $this->selectedGameId);
 
         return $this->applyPeriod($query, 'dice_rolls.rolled_at');
+    }
+
+    private function applyDiceGameFilterToBuilder($query)
+    {
+        return $query->where(function ($query): void {
+            if ($this->diceRollsHaveGameId()) {
+                $query->where('dice_rolls.game_id', $this->selectedGameId);
+            }
+
+            $query->orWhere('game_sessions.game_id', $this->selectedGameId);
+        });
     }
 
     private function mostUsedValue(string $column): string

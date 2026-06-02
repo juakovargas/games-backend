@@ -142,6 +142,36 @@ Not run:
 
 Date: 2026-06-02
 
+Statistics data fix and dashboard rebuild:
+- Data issue analysis: the local database currently has users:1, games:1, game_sessions:0, dice_rolls:0, game_events:0, api_test_logs:0, so the dashboards had no activity rows to aggregate.
+- Data issue analysis: POST /api/v1/dice/roll called DiceRollService::rollStandalone(), which returned a non-persisted payload before this change. That meant API Testing and generic Godot dice calls produced visible responses but no dice_rolls rows.
+- Data issue analysis: dice_rolls.game_session_id was required and dice_rolls had no game_id, so generic rolls had no valid persistence target. Stats also filtered by dice_rolls/session/game, so those generic rolls could never appear.
+- Data issue analysis: POST /api/v1/me/ping updated last_seen_at from body context only; it did not record header client/game activity, update session activity, or leave a client activity trail for the dashboard.
+- Added dice_rolls.game_id plus nullable game_session_id migration for standalone direct-game rolls. Migrations were not run.
+- Added client_activity_logs migration, ClientActivityLog model, and ClientActivityLogger service for X-Game-Client, X-Game-Id, X-App-Version, X-Request-Id, endpoint, status, game, session, user, IP, and user agent tracking. Migrations were not run.
+- Updated login, ping, generic dice roll, session dice roll, and Dice Table roll endpoints to record activity when the new table exists.
+- Updated generic dice rolls to persist. Before the new migration is applied, they fall back to a real standalone game session so the old non-null game_session_id schema still records stats.
+- Rebuilt the main admin Dashboard with operational KPIs, server/client activity, latest pings, latest client activity, latest rolls, country distribution, and a larger activity chart.
+- Rebuilt General, Session, Dice, and Dice Table dashboards with horizontal filters, include-demo-data toggles, KPI grids, improved chart layouts, direct game/session roll display, and activity tables.
+- Enabled Filament desktop sidebar collapse and full collapse.
+- Added optional DemoStatisticsSeeder. It is clearly marked demo through metadata.is_demo/demo_seed and is not registered in DatabaseSeeder.
+
+Manual validation to run when ready:
+- php artisan migrate
+- php artisan db:seed --class=DemoStatisticsSeeder
+- Call POST /api/v1/auth/login with X-Game-* headers.
+- Call POST /api/v1/me/ping with current_game_code or X-Game-Id.
+- Call POST /api/v1/dice/roll and confirm dice_rolls/client_activity_logs receive rows.
+- Open /admin, General statistics, Game session stats, Dice stats, and Dice Table statistics. Toggle include demo data only when demo rows should be shown.
+
+Not run:
+- Seeders were not executed.
+- Tests were not executed.
+- Project migrations were not executed.
+- composer update was not executed.
+
+Date: 2026-06-02
+
 Summary:
 - Fixed API Testing endpoint selection so invalid or stale selectedEndpoint values no longer trigger undefined array key errors.
 - Redesigned API Testing with game, group, endpoint, common header, request, response, and history sections.

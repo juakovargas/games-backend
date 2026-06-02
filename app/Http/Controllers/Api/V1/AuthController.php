@@ -8,6 +8,7 @@ use App\Http\Requests\Api\V1\RegisterRequest;
 use App\Http\Resources\Api\V1\UserResource;
 use App\Models\PlayerProfile;
 use App\Models\User;
+use App\Services\ClientActivityLogger;
 use App\Support\ApiResponse;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -47,7 +48,7 @@ class AuthController extends Controller
         ], 'User registered.', 201);
     }
 
-    public function login(LoginRequest $request): JsonResponse
+    public function login(LoginRequest $request, ClientActivityLogger $activityLogger): JsonResponse
     {
         $data = $request->validated();
         $user = User::query()->where('email', $data['email'])->first();
@@ -65,6 +66,14 @@ class AuthController extends Controller
         $user->forceFill(['last_seen_at' => now()])->save();
 
         $token = $user->createToken($data['device_name'] ?? 'godot-client')->plainTextToken;
+
+        $activityLogger->record(
+            $request,
+            '/api/v1/auth/login',
+            200,
+            ['device_name' => $data['device_name'] ?? 'godot-client'],
+            $user,
+        );
 
         return $this->success([
             'user' => (new UserResource($user->load('playerProfile')))->resolve($request),

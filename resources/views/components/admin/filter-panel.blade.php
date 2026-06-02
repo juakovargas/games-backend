@@ -10,7 +10,7 @@
     :description="$description"
     :icon="$icon"
 >
-    <div {{ $attributes->class(['grid gap-4 md:grid-cols-2 xl:grid-cols-4']) }}>
+    <div {{ $attributes->class(['grid gap-4 md:grid-cols-3 xl:grid-cols-6']) }}>
         {{ $slot }}
     </div>
 </x-filament::section>

@@ -8,6 +8,7 @@ use App\Http\Resources\Api\V1\DiceRollResource;
 use App\Models\DiceRoll;
 use App\Models\GameParticipant;
 use App\Models\GameSession;
+use App\Services\ClientActivityLogger;
 use App\Services\Games\DiceTable\DiceRollService;
 use App\Support\ApiResponse;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -20,12 +21,32 @@ class DiceRollController extends Controller
 {
     use ApiResponse;
 
-    public function genericRoll(RollDiceRequest $request, DiceRollService $service): JsonResponse
+    public function genericRoll(RollDiceRequest $request, DiceRollService $service, ClientActivityLogger $activityLogger): JsonResponse
     {
-        return $this->success($service->rollStandalone($request->user(), $request->validated()), 'Dice rolled.');
+        $game = $activityLogger->resolveGame($request);
+        $roll = $service->rollStandalone($request->user(), $request->validated(), $game);
+        $roll->loadMissing('session.game');
+
+        $activityLogger->record(
+            $request,
+            '/api/v1/dice/roll',
+            201,
+            [
+                'roll_uuid' => $roll->roll_uuid,
+                'dice_type' => $roll->dice_type,
+                'dice_count' => $roll->dice_count,
+                'dice_sides' => $roll->dice_sides,
+                'combination_name' => $roll->combination_name,
+            ],
+            $request->user(),
+            $game ?? $roll->session?->game,
+            $roll->session,
+        );
+
+        return $this->success(new DiceRollResource($roll), 'Dice rolled.', 201);
     }
 
-    public function sessionRoll(string $uuid, RollDiceRequest $request, DiceRollService $service): JsonResponse
+    public function sessionRoll(string $uuid, RollDiceRequest $request, DiceRollService $service, ClientActivityLogger $activityLogger): JsonResponse
     {
         $session = GameSession::query()
             ->where('uuid', $uuid)
@@ -34,13 +55,45 @@ class DiceRollController extends Controller
 
         $roll = $service->rollForSession($session, $request->user(), $request->validated());
 
+        $activityLogger->record(
+            $request,
+            "/api/v1/sessions/{$uuid}/dice/roll",
+            201,
+            [
+                'roll_uuid' => $roll->roll_uuid,
+                'dice_type' => $roll->dice_type,
+                'dice_count' => $roll->dice_count,
+                'dice_sides' => $roll->dice_sides,
+                'combination_name' => $roll->combination_name,
+            ],
+            $request->user(),
+            $session->game,
+            $session,
+        );
+
         return $this->success(new DiceRollResource($roll), 'Dice rolled.', 201);
     }
 
-    public function roll(string $uuid, RollDiceRequest $request, DiceRollService $service): JsonResponse
+    public function roll(string $uuid, RollDiceRequest $request, DiceRollService $service, ClientActivityLogger $activityLogger): JsonResponse
     {
         $session = $this->findDiceTableSession($uuid);
         $roll = $service->roll($session, $request->user(), $request->validated());
+
+        $activityLogger->record(
+            $request,
+            "/api/v1/dice-table/sessions/{$uuid}/roll",
+            201,
+            [
+                'roll_uuid' => $roll->roll_uuid,
+                'dice_type' => $roll->dice_type,
+                'dice_count' => $roll->dice_count,
+                'dice_sides' => $roll->dice_sides,
+                'combination_name' => $roll->combination_name,
+            ],
+            $request->user(),
+            $session->game,
+            $session,
+        );
 
         return $this->success(new DiceRollResource($roll), 'Dice rolled.', 201);
     }

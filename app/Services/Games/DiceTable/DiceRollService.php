@@ -3,12 +3,14 @@
 namespace App\Services\Games\DiceTable;
 
 use App\Models\DiceRoll;
+use App\Models\Game;
 use App\Models\GameEvent;
 use App\Models\GameParticipant;
 use App\Models\GameSession;
 use App\Models\User;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\ValidationException;
 
 class DiceRollService
@@ -63,6 +65,7 @@ class DiceRollService
             $rollIndex = ((int) $session->diceRolls()->max('roll_index')) + 1;
 
             $roll = DiceRoll::query()->create([
+                ...($this->diceRollsHaveGameId() ? ['game_id' => $session->game_id] : []),
                 'game_session_id' => $session->id,
                 'game_participant_id' => $participant->id,
                 'user_id' => $user->id,
@@ -89,7 +92,7 @@ class DiceRollService
                 'game_participant_id' => $participant->id,
                 'user_id' => $user->id,
                 'event_type' => 'dice_roll',
-                'event_name' => 'dice_roll_recorded',
+                'event_name' => 'session_dice_roll_created',
                 'payload' => [
                     'roll_uuid' => $roll->roll_uuid,
                     'roll_index' => $roll->roll_index,
@@ -107,30 +110,62 @@ class DiceRollService
         });
     }
 
-    public function rollStandalone(User $user, array $data = []): array
+    public function rollStandalone(User $user, array $data = [], ?Game $game = null): DiceRoll
     {
-        $generated = $this->generate($data);
-        $serverSeed = bin2hex(random_bytes(16));
+        return DB::transaction(function () use ($user, $data, $game): DiceRoll {
+            $generated = $this->generate($data);
+            $serverSeed = bin2hex(random_bytes(16));
+            $session = $this->diceRollsHaveGameId() ? null : $this->standaloneSessionFor($user, $game);
+            $rollIndex = $session ? ((int) $session->diceRolls()->max('roll_index')) + 1 : null;
 
-        return [
-            'roll_uuid' => (string) \Illuminate\Support\Str::uuid(),
-            'user_id' => $user->id,
-            'dice_count' => $generated['dice_count'],
-            'sides' => $generated['sides'],
-            'dice_type' => $generated['dice_type'],
-            'result' => $generated['results'],
-            'interpreted_results' => $generated['interpreted_results'],
-            'normalized_result' => $generated['evaluation']['normalized_result'],
-            'combination_name' => $generated['evaluation']['combination_name'],
-            'client_seed' => $data['client_seed'] ?? null,
-            'server_hash' => hash('sha256', $serverSeed),
-            'rolled_at' => now()->toISOString(),
-            'metadata' => [
-                'client_metadata' => $data['metadata'] ?? null,
-                'evaluation' => $generated['evaluation'],
-                'persisted' => false,
-            ],
-        ];
+            $roll = DiceRoll::query()->create([
+                ...($this->diceRollsHaveGameId() ? ['game_id' => $game?->id] : []),
+                'game_session_id' => $session?->id,
+                'game_participant_id' => null,
+                'user_id' => $user->id,
+                'dice_count' => $generated['dice_count'],
+                'dice_sides' => $generated['sides'],
+                'dice_type' => $generated['dice_type'],
+                'result' => $generated['results'],
+                'interpreted_results' => $generated['interpreted_results'],
+                'normalized_result' => $generated['evaluation']['normalized_result'],
+                'combination_name' => $generated['evaluation']['combination_name'],
+                'roll_index' => $rollIndex,
+                'client_seed' => $data['client_seed'] ?? null,
+                'server_seed' => $serverSeed,
+                'server_hash' => hash('sha256', $serverSeed),
+                'rolled_at' => now(),
+                'metadata' => [
+                    'client_metadata' => $data['metadata'] ?? null,
+                    'evaluation' => $generated['evaluation'],
+                    'persisted' => true,
+                    'standalone' => true,
+                ],
+            ]);
+
+            if ($session) {
+                GameEvent::query()->create([
+                    'game_session_id' => $session->id,
+                    'game_participant_id' => null,
+                    'user_id' => $user->id,
+                    'event_type' => 'dice_roll',
+                    'event_name' => 'standalone_dice_roll_created',
+                    'payload' => [
+                        'roll_uuid' => $roll->roll_uuid,
+                        'roll_index' => $roll->roll_index,
+                        'result' => $roll->result,
+                        'interpreted_results' => $roll->interpreted_results,
+                        'normalized_result' => $roll->normalized_result,
+                        'combination_name' => $roll->combination_name,
+                    ],
+                    'occurred_at' => $roll->rolled_at,
+                ]);
+
+                $session->forceFill(['last_activity_at' => now()])->save();
+            }
+
+            return $roll;
+        });
     }
 
     private function generate(array $data): array
@@ -170,5 +205,47 @@ class DiceRollService
             'interpreted_results' => $interpretedResults,
             'evaluation' => $evaluation,
         ];
+    }
+
+    private function diceRollsHaveGameId(): bool
+    {
+        return Schema::hasColumn('dice_rolls', 'game_id');
+    }
+
+    private function standaloneSessionFor(User $user, ?Game $game): GameSession
+    {
+        $game ??= $user->currentGame()->first()
+            ?? Game::query()->where('is_active', true)->orderBy('name')->first();
+
+        if (! $game) {
+            throw ValidationException::withMessages([
+                'game' => ['A game is required to persist standalone dice rolls before the dice_rolls.game_id migration is applied.'],
+            ]);
+        }
+
+        $session = GameSession::query()
+            ->where('game_id', $game->id)
+            ->where('created_by_user_id', $user->id)
+            ->where('status', GameSession::STATUS_ACTIVE)
+            ->where('metadata->standalone_rolls', true)
+            ->latest('last_activity_at')
+            ->first();
+
+        if ($session) {
+            return $session;
+        }
+
+        return GameSession::query()->create([
+            'game_id' => $game->id,
+            'game_mode_id' => null,
+            'status' => GameSession::STATUS_ACTIVE,
+            'created_by_user_id' => $user->id,
+            'started_at' => now(),
+            'last_activity_at' => now(),
+            'metadata' => [
+                'standalone_rolls' => true,
+                'source' => 'generic_dice_roll_endpoint',
+            ],
+        ]);
     }
 }

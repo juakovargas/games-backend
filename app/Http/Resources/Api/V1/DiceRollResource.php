@@ -11,6 +11,7 @@ class DiceRollResource extends JsonResource
     {
         return [
             'id' => $this->id,
+            'game_id' => $this->game_id,
             'game_session_id' => $this->game_session_id,
             'game_participant_id' => $this->game_participant_id,
             'user_id' => $this->user_id,

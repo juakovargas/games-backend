@@ -7,6 +7,7 @@ use Carbon\Carbon;
 use Carbon\CarbonPeriod;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Schema;
 
 trait BuildsStatDashboards
 {
@@ -39,6 +40,45 @@ trait BuildsStatDashboards
         }
 
         return $query;
+    }
+
+    protected function shouldIncludeDemoData(): bool
+    {
+        return property_exists($this, 'includeDemoData') && (bool) $this->includeDemoData;
+    }
+
+    protected function applyDemoFilter($query, string $metadataColumn = 'metadata')
+    {
+        if ($this->shouldIncludeDemoData()) {
+            return $query;
+        }
+
+        return $query->where(function ($query) use ($metadataColumn): void {
+            $query
+                ->whereNull($metadataColumn)
+                ->orWhereNull("{$metadataColumn}->is_demo")
+                ->orWhere("{$metadataColumn}->is_demo", false);
+        });
+    }
+
+    protected function applyDiceGameFilter($query, ?string $gameId)
+    {
+        if (blank($gameId)) {
+            return $query;
+        }
+
+        return $query->where(function ($query) use ($gameId): void {
+            if ($this->diceRollsHaveGameId()) {
+                $query->where('game_id', $gameId);
+            }
+
+            $query->orWhereHas('session', fn ($sessionQuery) => $sessionQuery->where('game_id', $gameId));
+        });
+    }
+
+    protected function diceRollsHaveGameId(): bool
+    {
+        return Schema::hasColumn('dice_rolls', 'game_id');
     }
 
     protected function dailyCounts($query, string $column): Collection

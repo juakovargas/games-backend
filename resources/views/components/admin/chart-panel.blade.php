@@ -31,6 +31,7 @@
     :heading="$title"
     :description="$description"
     :icon="$icon"
+    {{ $attributes->class(['h-full']) }}
 >
     @if ($hasData)
         <div

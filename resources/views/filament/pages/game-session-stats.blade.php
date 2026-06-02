@@ -50,6 +50,24 @@
                     </x-filament::input.select>
                 </x-filament::input.wrapper>
             </label>
+
+            <label class="flex items-center gap-3 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2.5 dark:border-white/10 dark:bg-white/5">
+                <input
+                    type="checkbox"
+                    wire:model.live="includeDemoData"
+                    class="h-4 w-4 rounded border-gray-300 text-primary-600 focus:ring-primary-600 dark:border-gray-600 dark:bg-gray-900"
+                >
+                <span>
+                    <span class="block text-sm font-medium text-gray-700 dark:text-gray-300">{{ __('admin.stats.include_demo_data') }}</span>
+                    <span class="block text-xs text-gray-500 dark:text-gray-400">{{ __('admin.stats.include_demo_data_hint') }}</span>
+                </span>
+            </label>
+
+            <div class="flex items-end">
+                <x-filament::button color="gray" outlined wire:click="$refresh" :icon="\Filament\Support\Icons\Heroicon::OutlinedArrowPath">
+                    {{ __('admin.stats.refresh') }}
+                </x-filament::button>
+            </div>
         </x-admin.filter-panel>
 
         <section class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -65,8 +83,9 @@
             @endforeach
         </section>
 
-        <section class="grid gap-6 xl:grid-cols-2">
+        <section class="grid gap-6 xl:grid-cols-3">
             <x-admin.chart-panel
+                class="xl:col-span-2"
                 :title="__('admin.stats.sessions_by_day')"
                 :description="__('admin.stats.chart_sessions_daily_hint')"
                 type="line"
@@ -80,6 +99,9 @@
                 :data="$this->sessionsByStatusChart()"
                 :icon="\Filament\Support\Icons\Heroicon::OutlinedChartPie"
             />
+        </section>
+
+        <section class="grid gap-6 xl:grid-cols-2">
             <x-admin.chart-panel
                 :title="__('admin.stats.sessions_by_game')"
                 :description="__('admin.stats.chart_sessions_game_hint')"
@@ -123,6 +145,31 @@
         </x-admin.table-panel>
 
         <section class="grid gap-6 xl:grid-cols-2">
+            <x-admin.table-panel
+                :title="__('admin.stats.top_sessions_by_activity')"
+                :description="__('admin.stats.top_sessions_by_activity_hint')"
+                :rows="$this->topSessionsByActivity()"
+                :columns="[__('admin.fields.uuid'), __('admin.fields.game'), __('admin.fields.game_mode'), __('admin.fields.status'), __('admin.fields.participants'), __('admin.stats.total_rolls'), __('admin.fields.last_activity_at')]"
+                min-width="64rem"
+                :icon="\Filament\Support\Icons\Heroicon::OutlinedRectangleStack"
+            >
+                @foreach ($this->topSessionsByActivity() as $session)
+                    <tr>
+                        <td class="px-3 py-3 font-mono text-xs">{{ $session->uuid }}</td>
+                        <td class="px-3 py-3">{{ $session->game?->name ?? __('admin.common.empty') }}</td>
+                        <td class="px-3 py-3">{{ $session->mode?->name ?? __('admin.common.empty') }}</td>
+                        <td class="px-3 py-3">
+                            <x-filament::badge :color="$this->statusBadgeColor($session->status)">
+                                {{ __("admin.status.sessions.{$session->status}") }}
+                            </x-filament::badge>
+                        </td>
+                        <td class="px-3 py-3">{{ $session->participants_count }}</td>
+                        <td class="px-3 py-3">{{ $session->dice_rolls_count }}</td>
+                        <td class="px-3 py-3">{{ $this->formatDateTime($session->last_activity_at) }}</td>
+                    </tr>
+                @endforeach
+            </x-admin.table-panel>
+
             <x-admin.table-panel
                 :title="__('admin.stats.sessions_by_game')"
                 :description="__('admin.stats.sessions_by_game_hint')"

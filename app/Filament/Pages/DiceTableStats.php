@@ -31,6 +31,8 @@ class DiceTableStats extends Page
 
     public string $periodDays = '30';
 
+    public bool $includeDemoData = false;
+
     public static function getNavigationGroup(): ?string
     {
         return __('admin.navigation.stats');
@@ -60,7 +62,13 @@ class DiceTableStats extends Page
         return User::query()
             ->whereHas('diceRolls', fn ($query) => $query
                 ->where('dice_type', 'poker')
-                ->whereHas('session.game', fn ($gameQuery) => $gameQuery->where('code', 'dice-table')))
+                ->where(function ($query): void {
+                    if ($this->diceRollsHaveGameId()) {
+                        $query->whereHas('game', fn ($gameQuery) => $gameQuery->where('code', 'dice-table'));
+                    }
+
+                    $query->orWhereHas('session.game', fn ($gameQuery) => $gameQuery->where('code', 'dice-table'));
+                }))
             ->orderBy('email')
             ->limit(100)
             ->pluck('email', 'id')
@@ -193,14 +201,14 @@ class DiceTableStats extends Page
 
     public function topUsers(): Collection
     {
-        return DB::table('dice_rolls')
-            ->join('game_sessions', 'game_sessions.id', '=', 'dice_rolls.game_session_id')
-            ->join('games', 'games.id', '=', 'game_sessions.game_id')
+        $query = DB::table('dice_rolls')
+            ->leftJoin('game_sessions', 'game_sessions.id', '=', 'dice_rolls.game_session_id')
+            ->leftJoin('games as session_games', 'session_games.id', '=', 'game_sessions.game_id')
             ->leftJoin('users', 'users.id', '=', 'dice_rolls.user_id')
             ->leftJoin('player_profiles', 'player_profiles.user_id', '=', 'users.id')
-            ->where('games.code', 'dice-table')
             ->where('dice_rolls.dice_type', 'poker')
             ->when($this->periodStart(), fn ($query, $start) => $query->where('dice_rolls.rolled_at', '>=', $start))
+            ->when(! $this->includeDemoData, fn ($query) => $this->applyDemoFilter($query, 'dice_rolls.metadata'))
             ->when($this->selectedCombinationName, fn ($query) => $query->where('dice_rolls.combination_name', $this->selectedCombinationName))
             ->when($this->selectedUserId, fn ($query) => $query->where('dice_rolls.user_id', $this->selectedUserId))
             ->when($this->selectedSessionUuid, fn ($query) => $query->where('game_sessions.uuid', $this->selectedSessionUuid))
@@ -212,8 +220,19 @@ class DiceTableStats extends Page
             ', [__('admin.common.guest')])
             ->groupBy('dice_rolls.user_id', 'user')
             ->orderByDesc('total_rolls')
-            ->limit(10)
-            ->get()
+            ->limit(10);
+
+        if ($this->diceRollsHaveGameId()) {
+            $query
+                ->leftJoin('games as direct_games', 'direct_games.id', '=', 'dice_rolls.game_id')
+                ->where(fn ($query) => $query
+                    ->where('session_games.code', 'dice-table')
+                    ->orWhere('direct_games.code', 'dice-table'));
+        } else {
+            $query->where('session_games.code', 'dice-table');
+        }
+
+        return $query->get()
             ->map(fn ($row): array => [
                 'user' => $row->user,
                 'total_rolls' => (int) $row->total_rolls,
@@ -231,6 +250,7 @@ class DiceTableStats extends Page
             ->where('games.code', 'dice-table')
             ->where('dice_rolls.dice_type', 'poker')
             ->when($this->periodStart(), fn ($query, $start) => $query->where('dice_rolls.rolled_at', '>=', $start))
+            ->when(! $this->includeDemoData, fn ($query) => $this->applyDemoFilter($query, 'dice_rolls.metadata'))
             ->when($this->selectedCombinationName, fn ($query) => $query->where('dice_rolls.combination_name', $this->selectedCombinationName))
             ->when($this->selectedUserId, fn ($query) => $query->where('dice_rolls.user_id', $this->selectedUserId))
             ->when($this->selectedSessionUuid, fn ($query) => $query->where('game_sessions.uuid', $this->selectedSessionUuid))
@@ -248,9 +268,15 @@ class DiceTableStats extends Page
 
     private function diceTableRollsQuery()
     {
-        $query = DiceRoll::query()
+        $query = $this->applyDemoFilter(DiceRoll::query())
             ->where('dice_type', 'poker')
-            ->whereHas('session.game', fn ($query) => $query->where('code', 'dice-table'))
+            ->where(function ($query): void {
+                if ($this->diceRollsHaveGameId()) {
+                    $query->whereHas('game', fn ($gameQuery) => $gameQuery->where('code', 'dice-table'));
+                }
+
+                $query->orWhereHas('session.game', fn ($gameQuery) => $gameQuery->where('code', 'dice-table'));
+            })
             ->when($this->selectedCombinationName, fn ($query) => $query->where('combination_name', $this->selectedCombinationName))
             ->when($this->selectedUserId, fn ($query) => $query->where('user_id', $this->selectedUserId))
             ->when($this->selectedSessionUuid, fn ($query) => $query->whereHas('session', fn ($sessionQuery) => $sessionQuery->where('uuid', $this->selectedSessionUuid)));

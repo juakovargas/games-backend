@@ -14,6 +14,7 @@ class DiceRoll extends Model
     use HasFactory;
 
     protected $fillable = [
+        'game_id',
         'game_session_id',
         'game_participant_id',
         'user_id',
@@ -54,6 +55,11 @@ class DiceRoll extends Model
     public function session(): BelongsTo
     {
         return $this->belongsTo(GameSession::class, 'game_session_id');
+    }
+
+    public function game(): BelongsTo
+    {
+        return $this->belongsTo(Game::class);
     }
 
     public function participant(): BelongsTo
