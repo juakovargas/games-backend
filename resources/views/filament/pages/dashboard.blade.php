@@ -1,5 +1,36 @@
 <x-filament-panels::page>
     <div class="space-y-6">
+        <x-filament::section compact>
+            <div class="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
+                <div>
+                    <h2 class="text-xl font-semibold tracking-normal text-gray-950 dark:text-white">
+                        {{ __('admin.panel.brand') }}
+                    </h2>
+                    <div class="mt-2 flex flex-wrap gap-2">
+                        <x-filament::badge color="gray">{{ __('admin.stats.environment') }}: {{ $this->environmentName() }}</x-filament::badge>
+                        <x-filament::badge color="success">{{ __('admin.stats.api_status') }}: {{ $this->apiStatusLabel() }}</x-filament::badge>
+                        <x-filament::badge color="info">{{ __('admin.stats.latest_activity') }}: {{ $this->formatDateTime($this->latestActivityAt()) }}</x-filament::badge>
+                    </div>
+                </div>
+
+                <div class="grid gap-3 text-sm sm:grid-cols-3 xl:min-w-[36rem]">
+                    <div class="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 dark:border-white/10 dark:bg-white/5">
+                        <div class="text-xs font-medium uppercase text-gray-500 dark:text-gray-400">{{ __('admin.stats.client') }}</div>
+                        <div class="mt-1 truncate font-semibold text-gray-950 dark:text-white">{{ $this->latestClientName() }}</div>
+                    </div>
+                    <div class="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 dark:border-white/10 dark:bg-white/5">
+                        <div class="text-xs font-medium uppercase text-gray-500 dark:text-gray-400">{{ __('admin.fields.game') }}</div>
+                        <div class="mt-1 truncate font-semibold text-gray-950 dark:text-white">{{ $this->latestGameName() }}</div>
+                    </div>
+                    <div class="flex items-center justify-start sm:justify-end">
+                        <x-filament::button color="gray" outlined wire:click="$refresh" :icon="\Filament\Support\Icons\Heroicon::OutlinedArrowPath">
+                            {{ __('admin.stats.refresh') }}
+                        </x-filament::button>
+                    </div>
+                </div>
+            </div>
+        </x-filament::section>
+
         <x-admin.filter-panel
             :title="__('admin.stats.dashboard_filters')"
             :description="__('admin.stats.dashboard_description')"

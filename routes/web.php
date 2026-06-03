@@ -10,14 +10,14 @@ Route::get('/', function () {
 });
 
 Route::get('/language/{locale}', function (string $locale) {
-    abort_unless(in_array($locale, ['en', 'es'], true), 404);
+    abort_unless(in_array($locale, ['en', 'es', 'fr'], true), 404);
 
     return redirect()->back()->withCookie(Cookie::forever(SetLocaleFromCookie::COOKIE_NAME, $locale));
 })->name('language.switch');
 
 Route::post('/admin/locale', function (Request $request) {
     $validated = $request->validate([
-        'locale' => ['required', 'in:es,en'],
+        'locale' => ['required', 'in:es,en,fr'],
     ]);
 
     return redirect()

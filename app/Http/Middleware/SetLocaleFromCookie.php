@@ -13,7 +13,7 @@ class SetLocaleFromCookie
 
     public const DEFAULT_LOCALE = 'es';
 
-    public const SUPPORTED_LOCALES = ['es', 'en'];
+    public const SUPPORTED_LOCALES = ['es', 'en', 'fr'];
 
     public function handle(Request $request, Closure $next): Response
     {

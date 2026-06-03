@@ -15,6 +15,7 @@ class DiceRoll extends Model
 
     protected $fillable = [
         'game_id',
+        'game_mode_code',
         'game_session_id',
         'game_participant_id',
         'user_id',
@@ -22,11 +23,16 @@ class DiceRoll extends Model
         'dice_count',
         'dice_sides',
         'dice_type',
+        'dice_profile_code',
+        'roll_context',
         'result',
         'interpreted_results',
         'normalized_result',
         'combination_name',
         'roll_index',
+        'turn_index',
+        'round_index',
+        'is_free_roll',
         'client_seed',
         'server_seed',
         'server_hash',
@@ -39,6 +45,7 @@ class DiceRoll extends Model
         return [
             'result' => 'array',
             'interpreted_results' => 'array',
+            'is_free_roll' => 'boolean',
             'rolled_at' => 'datetime',
             'metadata' => 'array',
         ];

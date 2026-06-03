@@ -3,6 +3,8 @@
 namespace App\Filament\Pages;
 
 use App\Filament\Pages\Concerns\BuildsStatDashboards;
+use App\Models\ApiTestLog;
+use App\Models\ClientActivityLog;
 use App\Models\DiceRoll;
 use App\Models\Game;
 use App\Models\GameSession;
@@ -72,11 +74,11 @@ class GeneralStats extends Page
             $this->kpi(__('admin.widgets.total_users'), (clone $usersQuery)->count(), __('admin.stats.kpi_total_users_hint'), 'info', Heroicon::OutlinedUsers),
             $this->kpi(__('admin.widgets.users_online'), (clone $usersQuery)->where('last_seen_at', '>=', now()->subMinutes(5))->count(), __('admin.stats.kpi_users_online_hint'), 'success', Heroicon::OutlinedSignal),
             $this->kpi(__('admin.widgets.new_users_today'), $this->usersQuery()->whereDate('created_at', today())->count(), __('admin.stats.kpi_new_users_today_hint'), 'info', Heroicon::OutlinedUserPlus),
-            $this->kpi(__('admin.widgets.new_users_this_week'), $this->usersQuery()->where('created_at', '>=', now()->startOfWeek())->count(), __('admin.stats.kpi_new_users_week_hint'), 'info', Heroicon::OutlinedCalendarDays),
             $this->kpi(__('admin.widgets.active_games'), Game::query()->when($this->selectedGameId, fn ($query) => $query->whereKey($this->selectedGameId))->where('is_active', true)->count(), __('admin.stats.kpi_active_games_hint'), 'success', Heroicon::OutlinedPuzzlePiece),
             $this->kpi(__('admin.widgets.active_sessions'), (clone $sessionsQuery)->where('status', GameSession::STATUS_ACTIVE)->count(), __('admin.stats.kpi_active_sessions_hint'), 'success', Heroicon::OutlinedPlayCircle),
             $this->kpi(__('admin.widgets.total_dice_rolls'), (clone $diceRollsQuery)->count(), __('admin.stats.kpi_total_rolls_hint'), 'gray', Heroicon::OutlinedCube),
             $this->kpi(__('admin.widgets.dice_rolls_today'), (clone $diceRollsQuery)->whereDate('rolled_at', today())->count(), __('admin.stats.kpi_rolls_today_hint'), 'warning', Heroicon::OutlinedBolt),
+            $this->kpi(__('admin.stats.api_calls_today'), $this->apiCallsToday(), __('admin.stats.kpi_api_calls_today_hint'), 'info', Heroicon::OutlinedCommandLine),
         ];
     }
 
@@ -259,6 +261,19 @@ class GeneralStats extends Page
         }
 
         return $query;
+    }
+
+    private function apiCallsToday(): int
+    {
+        $clientActivity = Schema::hasTable('client_activity_logs')
+            ? ClientActivityLog::query()->whereDate('occurred_at', today())->count()
+            : 0;
+
+        $apiTests = Schema::hasTable('api_test_logs')
+            ? ApiTestLog::query()->whereDate('executed_at', today())->count()
+            : 0;
+
+        return $clientActivity + $apiTests;
     }
 
     private function gameIdFromRequest(): ?string

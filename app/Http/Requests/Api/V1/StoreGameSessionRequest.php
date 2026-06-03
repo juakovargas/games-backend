@@ -15,7 +15,7 @@ class StoreGameSessionRequest extends FormRequest
     {
         return [
             'game_code' => ['required', 'string', 'exists:games,code'],
-            'game_mode_code' => ['nullable', 'string'],
+            'game_mode_code' => ['nullable', 'string', 'max:80', 'regex:/^[a-z0-9][a-z0-9_:-]*$/'],
             'settings' => ['nullable', 'array'],
             'metadata' => ['nullable', 'array'],
         ];

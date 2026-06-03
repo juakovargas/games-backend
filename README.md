@@ -176,6 +176,719 @@ Invalid client headers:
 }
 ```
 
+## Dice Table Godot Integration Contract
+
+Updated: 2026-06-03.
+
+Summary of changes:
+
+- Dice Table is now documented as the multi-game dice container.
+- Dice Poker, Dice Score, Free Roll, Farkle, Liar's Dice, and Pig can share the same roll endpoint contract.
+- New recommended roll fields are `game_mode_code`, `dice_profile_code`, `roll_context`, `turn_index`, `round_index`, and `is_free_roll`.
+- Legacy roll payloads with `dice_count`, `sides`, and `dice_type` remain supported.
+
+### Base URL
+
+Use the versioned API base for API calls:
+
+```text
+http://127.0.0.1:8000/api/v1
+```
+
+On a physical Android device, replace `127.0.0.1` with the PC LAN IP.
+
+### Backend Health
+
+Health endpoint:
+
+```text
+GET /up
+```
+
+This endpoint is outside `/api/v1`, does not require a Bearer token, and is intended for a simple online/offline check. Godot should treat HTTP `200` as backend online. If the request times out, cannot connect, or returns a transport-level error, treat the backend as offline.
+
+### Public Discovery Endpoints
+
+These endpoints require the client headers when `GAMES_API_REQUIRE_CLIENT_HEADERS=true`, but do not require a Bearer token:
+
+```text
+GET /api/v1/games
+GET /api/v1/games/dice-table
+GET /api/v1/games/dice-table/modes
+POST /api/v1/auth/register
+POST /api/v1/auth/login
+```
+
+### Protected Session And Roll Endpoints
+
+These endpoints require `Authorization: Bearer TOKEN`:
+
+```text
+GET /api/v1/me
+POST /api/v1/me/ping
+POST /api/v1/sessions
+GET /api/v1/sessions/{uuid}
+POST /api/v1/sessions/{uuid}/join
+POST /api/v1/sessions/{uuid}/leave
+POST /api/v1/sessions/{uuid}/start
+POST /api/v1/sessions/{uuid}/finish
+POST /api/v1/sessions/{uuid}/dice/roll
+POST /api/v1/dice/roll
+POST /api/v1/dice-table/sessions/{uuid}/roll
+GET /api/v1/dice-table/sessions/{uuid}/rolls
+GET /api/v1/dice-table/me/stats
+```
+
+Recommended roll endpoint for standalone/free Dice Table rolls:
+
+```text
+POST /api/v1/dice/roll
+```
+
+Recommended roll endpoint for an existing Dice Table session:
+
+```text
+POST /api/v1/dice-table/sessions/{uuid}/roll
+```
+
+Generic session roll endpoint:
+
+```text
+POST /api/v1/sessions/{uuid}/dice/roll
+```
+
+### Authentication And Guests
+
+Godot must authenticate before calling roll/session/me endpoints. The backend currently does not expose anonymous protected API access. `dice_rolls.user_id` can be nullable at database level for legacy/internal cases, but the public roll endpoints are inside `auth:sanctum`.
+
+For a guest-style player experience, Godot should create or reuse a lightweight account with `POST /api/v1/auth/register` or log in with `POST /api/v1/auth/login`, then store the returned Bearer token in one central API client.
+
+Required headers for `/api/v1` requests when client headers are enabled:
+
+```text
+Accept: application/json
+Content-Type: application/json
+X-Game-Client: godot
+X-Game-Id: dice-table
+X-App-Version: 0.1.0
+X-Request-Id: UUID per request
+```
+
+Add this header for protected endpoints:
+
+```text
+Authorization: Bearer TOKEN
+```
+
+Optional HMAC headers may also be required in staging/production if `GAMES_API_REQUIRE_SIGNATURE=true`:
+
+```text
+X-Request-Timestamp: UNIX_TIMESTAMP
+X-Request-Signature: HEX_HMAC_SHA256
+```
+
+### Register Or Login
+
+Register request:
+
+```http
+POST /api/v1/auth/register
+Accept: application/json
+Content-Type: application/json
+X-Game-Client: godot
+X-Game-Id: dice-table
+X-App-Version: 0.1.0
+X-Request-Id: 11111111-1111-4111-8111-111111111111
+```
+
+```json
+{
+  "name": "Guest 1234",
+  "email": "guest-1234@example.com",
+  "password": "password123",
+  "device_name": "godot"
+}
+```
+
+Successful auth response:
+
+```json
+{
+  "success": true,
+  "data": {
+    "user": {
+      "id": 1,
+      "name": "Guest 1234",
+      "email": "guest-1234@example.com"
+    },
+    "token": "1|plain-text-token",
+    "token_type": "Bearer"
+  },
+  "message": "User registered."
+}
+```
+
+### List Games And Modes
+
+List games:
+
+```http
+GET /api/v1/games
+Accept: application/json
+X-Game-Client: godot
+X-Game-Id: dice-table
+X-App-Version: 0.1.0
+X-Request-Id: 22222222-2222-4222-8222-222222222222
+```
+
+Example response:
+
+```json
+{
+  "success": true,
+  "data": [
+    {
+      "id": 1,
+      "code": "dice-table",
+      "name": "Dice Table",
+      "description": "Multi-game dice table.",
+      "is_active": true,
+      "metadata": null,
+      "modes": [
+        {
+          "id": 1,
+          "game_id": 1,
+          "code": "dice_poker",
+          "name": "Dice Poker",
+          "description": "Poker-dice hand ranking mode.",
+          "min_players": 1,
+          "max_players": 4,
+          "is_active": true,
+          "settings": null
+        }
+      ]
+    }
+  ],
+  "message": null
+}
+```
+
+List Dice Table modes:
+
+```text
+GET /api/v1/games/dice-table/modes
+```
+
+### Create And Read Sessions
+
+Create a Dice Table session:
+
+```http
+POST /api/v1/sessions
+Accept: application/json
+Content-Type: application/json
+X-Game-Client: godot
+X-Game-Id: dice-table
+X-App-Version: 0.1.0
+X-Request-Id: 33333333-3333-4333-8333-333333333333
+Authorization: Bearer TOKEN
+```
+
+```json
+{
+  "game_code": "dice-table",
+  "game_mode_code": "dice_poker",
+  "settings": {
+    "max_rolls": 3
+  },
+  "metadata": {
+    "client": "godot"
+  }
+}
+```
+
+Session fields:
+
+- `game_code` is required.
+- `game_mode_code` is optional, but recommended for real game sessions. It must match an active mode for the selected game.
+- `settings` is optional JSON.
+- `metadata` is optional JSON.
+
+Example session response:
+
+```json
+{
+  "success": true,
+  "data": {
+    "id": 10,
+    "uuid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    "game_id": 1,
+    "game_mode_id": 1,
+    "status": "waiting",
+    "created_by_user_id": 1,
+    "winner_user_id": null,
+    "started_at": null,
+    "finished_at": null,
+    "last_activity_at": "2026-06-03T10:15:00.000000Z",
+    "settings": {
+      "max_rolls": 3
+    },
+    "result_summary": null,
+    "metadata": {
+      "client": "godot"
+    }
+  },
+  "message": "Session created."
+}
+```
+
+Read a session:
+
+```text
+GET /api/v1/sessions/{uuid}
+```
+
+### Legacy Roll Payload Still Supported
+
+The backend still accepts the old dice payload:
+
+```json
+{
+  "dice_count": 5,
+  "sides": 6,
+  "dice_type": "poker",
+  "client_seed": "optional-client-seed"
+}
+```
+
+Legacy notes:
+
+- `sides` is still accepted.
+- `dice_sides` is the new recommended name.
+- `dice_type` may still be `standard` or `poker`.
+- If `dice_type = poker`, the backend forces 6 sides.
+- Godot must not send official dice results. Laravel always generates `result`.
+
+### New Recommended Roll Payload
+
+Recommended fields for Godot:
+
+```json
+{
+  "game_mode_code": "dice_poker",
+  "dice_type": "poker",
+  "dice_profile_code": "poker_faces_a_k_q_j_10_9",
+  "dice_count": 5,
+  "dice_sides": 6,
+  "roll_context": "turn_roll",
+  "roll_index": 1,
+  "turn_index": 1,
+  "round_index": 1,
+  "is_free_roll": false,
+  "metadata": {
+    "client_turn_id": "turn-1"
+  }
+}
+```
+
+Roll validation:
+
+- All roll fields are optional for backward compatibility.
+- Recommended required fields from Godot are `game_mode_code`, `dice_type`, `dice_profile_code`, `dice_count`, `dice_sides`, `roll_context`, and `is_free_roll`.
+- `dice_count` must be an integer from 1 to `GAMES_API_MAX_DICE_COUNT`.
+- `dice_sides` or `sides` must be an integer from 2 to `GAMES_API_MAX_DICE_SIDES`.
+- `dice_type`, `game_mode_code`, `dice_profile_code`, and `roll_context` must be short safe strings.
+- `roll_index`, `turn_index`, and `round_index` are optional integers from 0 to 65535.
+- `metadata` must be a JSON object/array and must not be oversized.
+
+### Recommended Code Values
+
+`game_mode_code`:
+
+| Code | Meaning | Notes |
+|---|---|---|
+| `dice_poker` | Dice Poker | Poker-dice hand ranking. |
+| `dice_score` | Dice Score | Category scoring with poker dice. |
+| `free_roll` | Free Roll | Free, sessionless, or sandbox roll. |
+| `farkle` | Farkle / 10,000 | Future/metadata-ready mode. |
+| `liar_dice` | Mentiroso / Dudo / Liar's Dice | Future/metadata-ready mode. |
+| `pig` | Pig | Future/metadata-ready mode. |
+| `shut_the_box` | Shut the Box | Catalog/future code. |
+| `generala` | Generala | Catalog/future code. |
+| `yacht` | Yacht-style | Catalog/future code. |
+| `ship_captain_crew` | Ship, Captain and Crew | Catalog/future code. |
+| `mia` | Mia / Mexico | Catalog/future code. |
+
+Roll endpoints accept safe future `game_mode_code` values so data can be recorded. Session creation validates `game_mode_code` against active modes in the database.
+
+`dice_type`:
+
+| Code | Meaning |
+|---|---|
+| `standard` | Numeric dice. |
+| `poker` | Poker dice with faces 9, 10, J, Q, K, A. |
+
+`dice_profile_code`:
+
+| Code | Meaning |
+|---|---|
+| `poker_faces_a_k_q_j_10_9` | 6-sided poker dice, numeric result maps to A/K/Q/J/10/9 symbols. |
+| `standard_d6` | Standard six-sided numeric die. |
+| `standard_d4` | Standard four-sided numeric die. |
+| `standard_d8` | Standard eight-sided numeric die. |
+| `standard_d10` | Standard ten-sided numeric die. |
+| `standard_d12` | Standard twelve-sided numeric die. |
+| `standard_d20` | Standard twenty-sided numeric die. |
+
+`roll_context`:
+
+| Code | Meaning |
+|---|---|
+| `turn_roll` | Normal roll during a turn. |
+| `session_roll` | Generic roll inside a session. |
+| `free_roll` | Free/sandbox roll. |
+| `risk_roll` | Push-your-luck or risk roll, for example Farkle. |
+| `hidden_player_roll` | Hidden roll for bluffing games such as Liar's Dice. |
+
+`is_free_roll`:
+
+| Value | Meaning |
+|---|---|
+| `true` | Free/sandbox roll, not a structured match roll. |
+| `false` | Roll belongs to a match/session/turn context. |
+
+### Complete Roll Request Examples
+
+All examples below use:
+
+```http
+POST /api/v1/dice/roll
+Accept: application/json
+Content-Type: application/json
+X-Game-Client: godot
+X-Game-Id: dice-table
+X-App-Version: 0.1.0
+X-Request-Id: UUID
+Authorization: Bearer TOKEN
+```
+
+Use `POST /api/v1/dice-table/sessions/{uuid}/roll` with the same body when rolling inside an existing Dice Table session.
+
+Dice Poker:
+
+```json
+{
+  "game_mode_code": "dice_poker",
+  "dice_type": "poker",
+  "dice_profile_code": "poker_faces_a_k_q_j_10_9",
+  "dice_count": 5,
+  "dice_sides": 6,
+  "roll_context": "turn_roll",
+  "turn_index": 1,
+  "round_index": 1,
+  "is_free_roll": false
+}
+```
+
+Dice Score:
+
+```json
+{
+  "game_mode_code": "dice_score",
+  "dice_type": "poker",
+  "dice_profile_code": "poker_faces_a_k_q_j_10_9",
+  "dice_count": 5,
+  "dice_sides": 6,
+  "roll_context": "turn_roll",
+  "turn_index": 2,
+  "round_index": 1,
+  "is_free_roll": false,
+  "metadata": {
+    "category_code": "king"
+  }
+}
+```
+
+Free Roll:
+
+```json
+{
+  "game_mode_code": "free_roll",
+  "dice_type": "standard",
+  "dice_profile_code": "standard_d6",
+  "dice_count": 12,
+  "dice_sides": 6,
+  "roll_context": "free_roll",
+  "is_free_roll": true
+}
+```
+
+Farkle:
+
+```json
+{
+  "game_mode_code": "farkle",
+  "dice_type": "standard",
+  "dice_profile_code": "standard_d6",
+  "dice_count": 6,
+  "dice_sides": 6,
+  "roll_context": "risk_roll",
+  "turn_index": 4,
+  "round_index": 1,
+  "is_free_roll": false,
+  "metadata": {
+    "turn_points": 350,
+    "banked_points": 0
+  }
+}
+```
+
+Liar's Dice:
+
+```json
+{
+  "game_mode_code": "liar_dice",
+  "dice_type": "standard",
+  "dice_profile_code": "standard_d6",
+  "dice_count": 5,
+  "dice_sides": 6,
+  "roll_context": "hidden_player_roll",
+  "turn_index": 1,
+  "round_index": 3,
+  "is_free_roll": false,
+  "metadata": {
+    "hidden": true,
+    "player_slot": 1
+  }
+}
+```
+
+Pig:
+
+```json
+{
+  "game_mode_code": "pig",
+  "dice_type": "standard",
+  "dice_profile_code": "standard_d6",
+  "dice_count": 1,
+  "dice_sides": 6,
+  "roll_context": "turn_roll",
+  "turn_index": 6,
+  "round_index": 1,
+  "is_free_roll": false,
+  "metadata": {
+    "turn_points": 18
+  }
+}
+```
+
+### Successful Roll Response
+
+Poker roll response:
+
+```json
+{
+  "success": true,
+  "data": {
+    "id": 123,
+    "game_id": 1,
+    "game_mode_code": "dice_poker",
+    "game_session_id": null,
+    "game_participant_id": null,
+    "user_id": 1,
+    "roll_uuid": "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+    "dice_count": 5,
+    "sides": 6,
+    "dice_sides": 6,
+    "dice_type": "poker",
+    "dice_profile_code": "poker_faces_a_k_q_j_10_9",
+    "roll_context": "turn_roll",
+    "result": [6, 5, 5, 3, 1],
+    "interpreted_results": ["A", "K", "K", "J", "9"],
+    "normalized_result": "A,K,K,J,9",
+    "combination_name": "pair",
+    "roll_index": null,
+    "turn_index": 1,
+    "round_index": 1,
+    "is_free_roll": false,
+    "client_seed": null,
+    "server_hash": "sha256-hash",
+    "rolled_at": "2026-06-03T10:20:00.000000Z",
+    "metadata": {
+      "client_metadata": null,
+      "evaluation": {
+        "normalized_result": "A,K,K,J,9",
+        "combination_name": "pair"
+      },
+      "persisted": true,
+      "standalone": true
+    }
+  },
+  "message": "Dice rolled."
+}
+```
+
+Standard/free roll response:
+
+```json
+{
+  "success": true,
+  "data": {
+    "id": 124,
+    "game_id": 1,
+    "game_mode_code": "free_roll",
+    "game_session_id": null,
+    "game_participant_id": null,
+    "user_id": 1,
+    "roll_uuid": "ffffffff-ffff-4fff-8fff-ffffffffffff",
+    "dice_count": 3,
+    "sides": 6,
+    "dice_sides": 6,
+    "dice_type": "standard",
+    "dice_profile_code": "standard_d6",
+    "roll_context": "free_roll",
+    "result": [2, 4, 6],
+    "interpreted_results": null,
+    "normalized_result": "2,4,6",
+    "combination_name": null,
+    "roll_index": null,
+    "turn_index": null,
+    "round_index": null,
+    "is_free_roll": true,
+    "client_seed": null,
+    "server_hash": "sha256-hash",
+    "rolled_at": "2026-06-03T10:25:00.000000Z",
+    "metadata": {
+      "client_metadata": null,
+      "evaluation": {
+        "normalized_result": "2,4,6",
+        "combination_name": null,
+        "counts": {
+          "2": 1,
+          "4": 1,
+          "6": 1
+        },
+        "readable_summary": "2, 4, 6"
+      },
+      "persisted": true,
+      "standalone": true
+    }
+  },
+  "message": "Dice rolled."
+}
+```
+
+### Error Examples
+
+No token on a protected endpoint:
+
+```json
+{
+  "success": false,
+  "data": null,
+  "message": "Unauthenticated.",
+  "errors": {}
+}
+```
+
+Backend offline:
+
+```json
+{
+  "godot_transport_error": true,
+  "http_status": 0,
+  "message": "Backend unavailable: connection failed, timed out, or /up did not return HTTP 200."
+}
+```
+
+Payload invalid:
+
+```json
+{
+  "success": false,
+  "data": null,
+  "message": "Validation failed.",
+  "errors": {
+    "sides": [
+      "Poker dice must use 6 sides."
+    ]
+  }
+}
+```
+
+Mode not supported when creating a session:
+
+```json
+{
+  "success": false,
+  "data": null,
+  "message": "Validation failed.",
+  "errors": {
+    "game_mode_code": [
+      "The selected game mode is invalid."
+    ]
+  }
+}
+```
+
+### Compatibility Rules
+
+The backend still accepts:
+
+- `sides` instead of `dice_sides`.
+- `dice_count` without explicit mode/profile/context.
+- `dice_type = standard`.
+- `dice_type = poker`.
+- `client_seed`.
+- `metadata` as optional JSON.
+
+Godot should now send:
+
+- `game_mode_code` to identify the actual Dice Table minigame.
+- `dice_profile_code` to identify the concrete die profile.
+- `dice_sides` instead of `sides`.
+- `roll_context` to explain why the roll happened.
+- `is_free_roll` to separate sandbox/free rolls from match rolls.
+- `turn_index` and `round_index` when the game has turns/rounds.
+- Mode-specific `metadata` for stats that cannot be inferred from dice alone.
+
+### Important Game Rules
+
+- Dice Table is the multi-game container, not a single poker-only game.
+- Dice Poker and Dice Score are different modes.
+- Dice Poker uses poker-dice hand ranking.
+- Dice Score uses poker dice but scores categories.
+- Poker dice do not have suits.
+- There is no flush, straight flush, royal flush, or color in Dice Poker.
+- `five_of_a_kind` means Repoker / five equal dice. It does not imply wildcards.
+- Laravel generates official results. Godot must animate/render the returned `result`, not invent it client-side.
+
+### Poker Dice Mapping
+
+For `dice_type = poker` and `dice_profile_code = poker_faces_a_k_q_j_10_9`:
+
+| Numeric result | Poker face |
+|---:|---|
+| 1 | 9 |
+| 2 | 10 |
+| 3 | J |
+| 4 | Q |
+| 5 | K |
+| 6 | A |
+
+Shared combination codes:
+
+| Code | Meaning |
+|---|---|
+| `high_card` | High card |
+| `pair` | Pair |
+| `two_pair` | Two pair |
+| `three_of_a_kind` | Three of a kind |
+| `straight` | Straight |
+| `full_house` | Full house |
+| `four_of_a_kind` | Four of a kind |
+| `five_of_a_kind` | Repoker / five of a kind |
+
 ## Godot Flow
 
 1. Register or login.

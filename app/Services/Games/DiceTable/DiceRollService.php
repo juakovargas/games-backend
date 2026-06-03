@@ -28,9 +28,11 @@ class DiceRollService
     {
         return $this->rollForSession($session, $user, [
             ...$data,
-            'dice_type' => 'poker',
-            'sides' => 6,
+            'game_mode_code' => $data['game_mode_code'] ?? $session->mode?->code ?? 'dice_poker',
+            'dice_type' => $data['dice_type'] ?? 'poker',
+            'sides' => $data['dice_sides'] ?? $data['sides'] ?? 6,
             'dice_count' => $data['dice_count'] ?? 5,
+            'roll_context' => $data['roll_context'] ?? 'turn_roll',
         ]);
     }
 
@@ -40,6 +42,8 @@ class DiceRollService
      */
     public function rollForSession(GameSession $session, User $user, array $data = []): DiceRoll
     {
+        $session->loadMissing(['game', 'mode']);
+
         if (! in_array($session->status, [GameSession::STATUS_WAITING, GameSession::STATUS_ACTIVE], true)) {
             throw ValidationException::withMessages([
                 'session' => ['Dice can only be rolled in waiting or active sessions.'],
@@ -62,10 +66,20 @@ class DiceRollService
             $generated = $this->generate($data);
             $evaluation = $generated['evaluation'];
             $serverSeed = bin2hex(random_bytes(16));
-            $rollIndex = ((int) $session->diceRolls()->max('roll_index')) + 1;
+            $rollIndex = $data['roll_index'] ?? (((int) $session->diceRolls()->max('roll_index')) + 1);
+            $gameModeCode = $this->resolveGameModeCode($data, $generated, $session, $session->game);
+            $isFreeRoll = $this->resolveIsFreeRoll($data, false, $gameModeCode);
 
             $roll = DiceRoll::query()->create([
                 ...($this->diceRollsHaveGameId() ? ['game_id' => $session->game_id] : []),
+                ...$this->optionalDiceRollAttributes([
+                    'game_mode_code' => $gameModeCode,
+                    'dice_profile_code' => $this->resolveDiceProfileCode($data, $generated),
+                    'roll_context' => $this->resolveRollContext($data, $isFreeRoll, 'session_roll'),
+                    'turn_index' => $data['turn_index'] ?? null,
+                    'round_index' => $data['round_index'] ?? null,
+                    'is_free_roll' => $isFreeRoll,
+                ]),
                 'game_session_id' => $session->id,
                 'game_participant_id' => $participant->id,
                 'user_id' => $user->id,
@@ -81,10 +95,7 @@ class DiceRollService
                 'server_seed' => $serverSeed,
                 'server_hash' => hash('sha256', $serverSeed),
                 'rolled_at' => now(),
-                'metadata' => [
-                    'client_metadata' => $data['metadata'] ?? null,
-                    'evaluation' => $evaluation,
-                ],
+                'metadata' => $this->buildMetadata($data, $evaluation),
             ]);
 
             GameEvent::query()->create([
@@ -100,6 +111,10 @@ class DiceRollService
                     'interpreted_results' => $roll->interpreted_results,
                     'normalized_result' => $roll->normalized_result,
                     'combination_name' => $roll->combination_name,
+                    'game_mode_code' => $roll->game_mode_code,
+                    'dice_profile_code' => $roll->dice_profile_code,
+                    'roll_context' => $roll->roll_context,
+                    'is_free_roll' => $roll->is_free_roll,
                 ],
                 'occurred_at' => $roll->rolled_at,
             ]);
@@ -116,10 +131,21 @@ class DiceRollService
             $generated = $this->generate($data);
             $serverSeed = bin2hex(random_bytes(16));
             $session = $this->diceRollsHaveGameId() ? null : $this->standaloneSessionFor($user, $game);
-            $rollIndex = $session ? ((int) $session->diceRolls()->max('roll_index')) + 1 : null;
+            $session?->loadMissing(['game', 'mode']);
+            $rollIndex = $data['roll_index'] ?? ($session ? ((int) $session->diceRolls()->max('roll_index')) + 1 : null);
+            $gameModeCode = $this->resolveGameModeCode($data, $generated, $session, $game);
+            $isFreeRoll = $this->resolveIsFreeRoll($data, true, $gameModeCode);
 
             $roll = DiceRoll::query()->create([
                 ...($this->diceRollsHaveGameId() ? ['game_id' => $game?->id] : []),
+                ...$this->optionalDiceRollAttributes([
+                    'game_mode_code' => $gameModeCode,
+                    'dice_profile_code' => $this->resolveDiceProfileCode($data, $generated),
+                    'roll_context' => $this->resolveRollContext($data, $isFreeRoll, 'free_roll'),
+                    'turn_index' => $data['turn_index'] ?? null,
+                    'round_index' => $data['round_index'] ?? null,
+                    'is_free_roll' => $isFreeRoll,
+                ]),
                 'game_session_id' => $session?->id,
                 'game_participant_id' => null,
                 'user_id' => $user->id,
@@ -135,12 +161,10 @@ class DiceRollService
                 'server_seed' => $serverSeed,
                 'server_hash' => hash('sha256', $serverSeed),
                 'rolled_at' => now(),
-                'metadata' => [
-                    'client_metadata' => $data['metadata'] ?? null,
-                    'evaluation' => $generated['evaluation'],
+                'metadata' => $this->buildMetadata($data, $generated['evaluation'], [
                     'persisted' => true,
                     'standalone' => true,
-                ],
+                ]),
             ]);
 
             if ($session) {
@@ -157,6 +181,10 @@ class DiceRollService
                         'interpreted_results' => $roll->interpreted_results,
                         'normalized_result' => $roll->normalized_result,
                         'combination_name' => $roll->combination_name,
+                        'game_mode_code' => $roll->game_mode_code,
+                        'dice_profile_code' => $roll->dice_profile_code,
+                        'roll_context' => $roll->roll_context,
+                        'is_free_roll' => $roll->is_free_roll,
                     ],
                     'occurred_at' => $roll->rolled_at,
                 ]);
@@ -172,7 +200,7 @@ class DiceRollService
     {
         $diceType = $data['dice_type'] ?? 'standard';
         $diceCount = (int) ($data['dice_count'] ?? ($diceType === 'poker' ? 5 : 1));
-        $sides = (int) ($data['sides'] ?? 6);
+        $sides = (int) ($data['dice_sides'] ?? $data['sides'] ?? 6);
 
         if ($diceType === 'poker') {
             $sides = 6;
@@ -207,9 +235,97 @@ class DiceRollService
         ];
     }
 
+    private function resolveGameModeCode(array $data, array $generated, ?GameSession $session, ?Game $game): ?string
+    {
+        if (filled($data['game_mode_code'] ?? null)) {
+            return $data['game_mode_code'];
+        }
+
+        if (filled($session?->mode?->code)) {
+            return $session->mode->code;
+        }
+
+        $gameCode = $game?->code ?? $session?->game?->code;
+
+        if (
+            (array_key_exists('is_free_roll', $data) && filter_var($data['is_free_roll'], FILTER_VALIDATE_BOOLEAN))
+            || ($data['roll_context'] ?? null) === 'free_roll'
+        ) {
+            return 'free_roll';
+        }
+
+        if ($gameCode === 'dice-table' && $generated['dice_type'] === 'poker' && filled($generated['evaluation']['combination_name'] ?? null)) {
+            return 'dice_poker';
+        }
+
+        if ($session === null) {
+            return 'free_roll';
+        }
+
+        return null;
+    }
+
+    private function resolveDiceProfileCode(array $data, array $generated): string
+    {
+        if (filled($data['dice_profile_code'] ?? null)) {
+            return $data['dice_profile_code'];
+        }
+
+        if ($generated['dice_type'] === 'poker') {
+            return 'poker_faces_a_k_q_j_10_9';
+        }
+
+        return "standard_d{$generated['sides']}";
+    }
+
+    private function resolveRollContext(array $data, bool $isFreeRoll, string $default): string
+    {
+        if (filled($data['roll_context'] ?? null)) {
+            return $data['roll_context'];
+        }
+
+        return $isFreeRoll ? 'free_roll' : $default;
+    }
+
+    private function resolveIsFreeRoll(array $data, bool $default, ?string $gameModeCode): bool
+    {
+        if (array_key_exists('is_free_roll', $data)) {
+            return filter_var($data['is_free_roll'], FILTER_VALIDATE_BOOLEAN);
+        }
+
+        if (($data['roll_context'] ?? null) === 'free_roll' || $gameModeCode === 'free_roll') {
+            return true;
+        }
+
+        return $default;
+    }
+
+    private function buildMetadata(array $data, array $evaluation, array $extra = []): array
+    {
+        return [
+            'client_metadata' => $data['metadata'] ?? null,
+            'evaluation' => $evaluation,
+            ...$extra,
+        ];
+    }
+
+    private function optionalDiceRollAttributes(array $attributes): array
+    {
+        return collect($attributes)
+            ->filter(fn (mixed $value, string $column): bool => $this->diceRollsHaveColumn($column))
+            ->all();
+    }
+
+    private function diceRollsHaveColumn(string $column): bool
+    {
+        static $cache = [];
+
+        return $cache[$column] ??= Schema::hasColumn('dice_rolls', $column);
+    }
+
     private function diceRollsHaveGameId(): bool
     {
-        return Schema::hasColumn('dice_rolls', 'game_id');
+        return $this->diceRollsHaveColumn('game_id');
     }
 
     private function standaloneSessionFor(User $user, ?Game $game): GameSession

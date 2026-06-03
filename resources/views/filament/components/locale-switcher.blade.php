@@ -1,8 +1,11 @@
 @php
     $currentLocale = app()->getLocale();
-    $currentLabel = $currentLocale === 'en'
-        ? __('admin.language.english')
-        : __('admin.language.spanish');
+    $localeLabels = [
+        'es' => __('admin.language.spanish'),
+        'en' => __('admin.language.english'),
+        'fr' => __('admin.language.french'),
+    ];
+    $currentLabel = $localeLabels[$currentLocale] ?? $localeLabels['es'];
 @endphp
 
 <div class="me-2 hidden sm:block">
@@ -19,21 +22,15 @@
         </x-slot>
 
         <x-filament::dropdown.list>
-            <x-filament::dropdown.list.item
-                :href="route('language.switch', ['locale' => 'es'])"
-                :icon="\Filament\Support\Icons\Heroicon::OutlinedCheck"
-                :icon-color="$currentLocale === 'es' ? 'primary' : 'gray'"
-            >
-                {{ __('admin.language.spanish') }}
-            </x-filament::dropdown.list.item>
-
-            <x-filament::dropdown.list.item
-                :href="route('language.switch', ['locale' => 'en'])"
-                :icon="\Filament\Support\Icons\Heroicon::OutlinedCheck"
-                :icon-color="$currentLocale === 'en' ? 'primary' : 'gray'"
-            >
-                {{ __('admin.language.english') }}
-            </x-filament::dropdown.list.item>
+            @foreach ($localeLabels as $locale => $label)
+                <x-filament::dropdown.list.item
+                    :href="route('language.switch', ['locale' => $locale])"
+                    :icon="\Filament\Support\Icons\Heroicon::OutlinedCheck"
+                    :icon-color="$currentLocale === $locale ? 'primary' : 'gray'"
+                >
+                    {{ $label }}
+                </x-filament::dropdown.list.item>
+            @endforeach
         </x-filament::dropdown.list>
     </x-filament::dropdown>
 </div>

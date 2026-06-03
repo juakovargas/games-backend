@@ -66,6 +66,63 @@ class Dashboard extends BaseDashboard
         ];
     }
 
+    public function environmentName(): string
+    {
+        return (string) config('app.env', 'production');
+    }
+
+    public function apiStatusLabel(): string
+    {
+        return __('admin.stats.api_online');
+    }
+
+    public function latestActivityAt(): mixed
+    {
+        return collect([
+            $this->latestPingAt(),
+            $this->latestRollAt(),
+            $this->sessionsQuery(false)->max('last_activity_at'),
+            $this->usersQuery()->max('last_seen_at'),
+        ])
+            ->filter()
+            ->sort()
+            ->last();
+    }
+
+    public function latestClientName(): string
+    {
+        $activityQuery = $this->clientActivityQuery(false);
+
+        if (! $activityQuery) {
+            return __('admin.common.empty');
+        }
+
+        return (string) ((clone $activityQuery)->latest('occurred_at')->value('client') ?: __('admin.common.empty'));
+    }
+
+    public function latestGameName(): string
+    {
+        $activityQuery = $this->clientActivityQuery(false);
+
+        if ($activityQuery) {
+            $activity = (clone $activityQuery)
+                ->with('game:id,name')
+                ->latest('occurred_at')
+                ->first();
+
+            if ($activity) {
+                return (string) ($activity->game?->name ?? $activity->game_code ?? __('admin.common.empty'));
+            }
+        }
+
+        $roll = $this->diceRollsQuery(false)
+            ->with(['game:id,name', 'session.game:id,name', 'session:id,game_id'])
+            ->latest('rolled_at')
+            ->first();
+
+        return (string) ($roll?->game?->name ?? $roll?->session?->game?->name ?? __('admin.common.empty'));
+    }
+
     public function activityTrendChart(): array
     {
         $rolls = $this->dailyCounts($this->diceRollsQuery(false), 'dice_rolls.rolled_at');

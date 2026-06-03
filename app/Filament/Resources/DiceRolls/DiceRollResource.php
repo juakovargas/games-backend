@@ -15,6 +15,7 @@ use Filament\Forms\Components\KeyValue;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\Toggle;
 use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
@@ -53,10 +54,14 @@ class DiceRollResource extends Resource
     public static function form(Schema $schema): Schema
     {
         return $schema->components([
+            Select::make('game_id')
+                ->label(__('admin.fields.game'))
+                ->relationship('game', 'name')
+                ->searchable()
+                ->preload(),
             Select::make('game_session_id')
                 ->label(__('admin.fields.session'))
                 ->relationship('session', 'uuid')
-                ->required()
                 ->searchable()
                 ->preload(),
             Select::make('game_participant_id')
@@ -86,7 +91,16 @@ class DiceRollResource extends Resource
                 ->label(__('admin.fields.dice_type'))
                 ->default('poker')
                 ->required()
-                ->maxLength(255),
+                ->maxLength(80),
+            TextInput::make('game_mode_code')
+                ->label(__('admin.fields.game_mode_code'))
+                ->maxLength(80),
+            TextInput::make('dice_profile_code')
+                ->label(__('admin.fields.dice_profile_code'))
+                ->maxLength(80),
+            TextInput::make('roll_context')
+                ->label(__('admin.fields.roll_context'))
+                ->maxLength(80),
             Textarea::make('result')
                 ->label(__('admin.fields.result'))
                 ->required()
@@ -108,6 +122,14 @@ class DiceRollResource extends Resource
             TextInput::make('roll_index')
                 ->label(__('admin.fields.roll_index'))
                 ->numeric(),
+            TextInput::make('turn_index')
+                ->label(__('admin.fields.turn_index'))
+                ->numeric(),
+            TextInput::make('round_index')
+                ->label(__('admin.fields.round_index'))
+                ->numeric(),
+            Toggle::make('is_free_roll')
+                ->label(__('admin.fields.is_free_roll')),
             TextInput::make('client_seed')
                 ->label(__('admin.fields.client_seed'))
                 ->maxLength(255),
@@ -134,9 +156,21 @@ class DiceRollResource extends Resource
                     ->label(__('admin.fields.session'))
                     ->copyable()
                     ->toggleable(),
+                TextColumn::make('game_mode_code')
+                    ->label(__('admin.fields.game_mode_code'))
+                    ->badge()
+                    ->sortable()
+                    ->toggleable(),
                 TextColumn::make('user.email')
                     ->label(__('admin.fields.email'))
                     ->searchable(),
+                TextColumn::make('dice_type')
+                    ->label(__('admin.fields.dice_type'))
+                    ->badge()
+                    ->sortable(),
+                TextColumn::make('dice_profile_code')
+                    ->label(__('admin.fields.dice_profile_code'))
+                    ->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('normalized_result')
                     ->label(__('admin.fields.normalized_result'))
                     ->searchable(),
@@ -153,6 +187,10 @@ class DiceRollResource extends Resource
                     ->label(__('admin.fields.roll_index'))
                     ->numeric()
                     ->sortable(),
+                TextColumn::make('roll_context')
+                    ->label(__('admin.fields.roll_context'))
+                    ->badge()
+                    ->toggleable(),
                 TextColumn::make('rolled_at')
                     ->label(__('admin.fields.rolled_at'))
                     ->dateTime()
@@ -164,11 +202,27 @@ class DiceRollResource extends Resource
                     ->options(fn (): array => Game::query()->orderBy('name')->pluck('name', 'id')->all())
                     ->searchable()
                     ->query(fn ($query, array $data) => filled($data['value'] ?? null)
-                        ? $query->whereHas('session', fn ($sessionQuery) => $sessionQuery->where('game_id', $data['value']))
+                        ? $query->where(fn ($rollQuery) => $rollQuery
+                            ->where('game_id', $data['value'])
+                            ->orWhereHas('session', fn ($sessionQuery) => $sessionQuery->where('game_id', $data['value'])))
                         : $query),
                 SelectFilter::make('combination_name')
                     ->label(__('admin.fields.combination_name'))
                     ->options(self::combinationOptions()),
+                SelectFilter::make('game_mode_code')
+                    ->label(__('admin.fields.game_mode_code'))
+                    ->options(fn (): array => DiceRoll::query()
+                        ->whereNotNull('game_mode_code')
+                        ->orderBy('game_mode_code')
+                        ->pluck('game_mode_code', 'game_mode_code')
+                        ->all()),
+                SelectFilter::make('dice_type')
+                    ->label(__('admin.fields.dice_type'))
+                    ->options(fn (): array => DiceRoll::query()
+                        ->whereNotNull('dice_type')
+                        ->orderBy('dice_type')
+                        ->pluck('dice_type', 'dice_type')
+                        ->all()),
             ])
             ->recordActions([
                 EditAction::make(),

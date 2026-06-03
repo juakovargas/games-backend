@@ -140,21 +140,190 @@ Not run:
 - Tests were not executed.
 - Project migrations were not executed.
 
+Date: 2026-06-03
+
+Dice Table multigame stats refactor:
+- Read `dice_games_catalog.md` and `dice_games_rules.md` before changing code.
+- Refactored Dice Table Statistics so the base query now covers all Dice Table rolls instead of globally filtering `dice_type = poker`.
+- Kept Dice Poker and Dice Score separated: Dice Poker uses poker-dice hand rankings; Dice Score remains the category-scoring poker-dice mode.
+- Added multigame filters for period, user, session, game mode, dice type, dice profile, roll context, free/game rolls, and poker combination only when `dice_poker` is selected.
+- Added global Dice Table KPIs and charts for total rolls, today/week volume, active users/sessions, most used mode, most used dice type, free-roll percentage, daily evolution, rolls by mode/type/count, top users, top sessions, and latest rolls.
+- Moved poker-specific combination stats behind the `dice_poker` mode filter and kept only valid poker-dice combinations: high card, pair, two pair, three of a kind, straight, full house, four of a kind, five of a kind. Flush, straight flush, and royal flush are intentionally not shown.
+- Added prepared mode-specific summary blocks for Dice Score, Farkle, Liar's Dice, Pig, and Free Roll. Modes without enough metadata show translated empty-state messages instead of failing.
+
+Database changes:
+- Added migration `2026_06_03_000000_add_multigame_context_to_dice_rolls_table.php`.
+- New `dice_rolls` columns: `game_mode_code`, `dice_profile_code`, `roll_context`, `turn_index`, `round_index`, `is_free_roll`.
+- Added indexes for `game_mode_code`, `dice_type`, `dice_profile_code`, `roll_context`, plus useful mode/date and type/date combinations.
+- Metadata already existed as JSON and is reused.
+- Backfill is conservative:
+  - Copies `game_modes.code` from existing sessions when available.
+  - Marks legacy Dice Table poker rolls with `dice_type = poker` and `combination_name` as `dice_poker`.
+  - Marks standalone legacy rolls with `metadata->standalone = true` as `free_roll`.
+  - Leaves ambiguous legacy rolls without a mode so the UI can show them as Legacy / Unknown.
+
+API changes:
+- `POST /api/v1/dice/roll`, `POST /api/v1/sessions/{uuid}/dice/roll`, and `POST /api/v1/dice-table/sessions/{uuid}/roll` now accept the new optional fields:
+  - `game_mode_code`
+  - `dice_type`
+  - `dice_profile_code`
+  - `dice_count`
+  - `dice_sides` or legacy `sides`
+  - `roll_context`
+  - `roll_index`
+  - `turn_index`
+  - `round_index`
+  - `is_free_roll`
+  - `metadata`
+- Current payloads remain compatible. If the Dice Table endpoint receives no new mode data, it still defaults to a 5-die poker roll.
+- Validation now constrains mode/profile/context strings to short safe codes, constrains dice count/sides, requires poker dice to use 6 sides, and rejects oversized metadata payloads.
+- Dice roll API responses now include `game_mode_code`, `dice_sides`, `dice_profile_code`, `roll_context`, `turn_index`, `round_index`, and `is_free_roll`.
+- API Testing sample payloads were updated to show the new fields.
+
+Godot payload examples:
+
+Dice Poker:
+```json
+{
+  "game_mode_code": "dice_poker",
+  "dice_type": "poker",
+  "dice_profile_code": "poker_faces_a_k_q_j_10_9",
+  "dice_count": 5,
+  "dice_sides": 6,
+  "roll_context": "turn_roll"
+}
+```
+
+Farkle:
+```json
+{
+  "game_mode_code": "farkle",
+  "dice_type": "standard",
+  "dice_profile_code": "standard_d6",
+  "dice_count": 6,
+  "dice_sides": 6,
+  "roll_context": "risk_roll"
+}
+```
+
+Mentiroso:
+```json
+{
+  "game_mode_code": "liar_dice",
+  "dice_type": "standard",
+  "dice_profile_code": "standard_d6",
+  "dice_count": 5,
+  "dice_sides": 6,
+  "roll_context": "hidden_player_roll"
+}
+```
+
+Tirada libre:
+```json
+{
+  "game_mode_code": "free_roll",
+  "dice_type": "standard",
+  "dice_profile_code": "standard_d6",
+  "dice_count": 12,
+  "dice_sides": 6,
+  "roll_context": "free_roll",
+  "is_free_roll": true
+}
+```
+
+Translations/help:
+- Updated visible Dice Table Stats strings in English and Spanish.
+- Added French `lang/fr/admin.php` with French strings for this page and fallback to English for untouched admin areas.
+- Added French as a supported locale in the locale middleware, web routes, and Filament language dropdown.
+- Added contextual help explaining Dice Table as the multigame container, game mode, dice type/profile, mode-specific metadata, poker-only combinations, and Repoker/five-of-a-kind meaning.
+
+Files modified or created:
+- app/Filament/Pages/DiceTableStats.php
+- resources/views/filament/pages/dice-table-stats.blade.php
+- database/migrations/2026_06_03_000000_add_multigame_context_to_dice_rolls_table.php
+- app/Models/DiceRoll.php
+- app/Services/Games/DiceTable/DiceRollService.php
+- app/Http/Requests/Api/V1/RollDiceRequest.php
+- app/Http/Requests/Api/V1/StoreGameSessionRequest.php
+- app/Http/Controllers/Api/V1/DiceRollController.php
+- app/Http/Resources/Api/V1/DiceRollResource.php
+- app/Filament/Resources/DiceRolls/DiceRollResource.php
+- app/Filament/Pages/ApiTesting.php
+- database/factories/DiceRollFactory.php
+- lang/en/admin.php
+- lang/es/admin.php
+- lang/fr/admin.php
+- app/Http/Middleware/SetLocaleFromCookie.php
+- resources/views/filament/components/locale-switcher.blade.php
+- routes/web.php
+- work_done.txt
+
+Pending / notes:
+- Project migrations were not executed in this work session.
+- Seeders were not executed.
+- Long tests were not executed.
+- Future Godot game modes should send richer mode-specific metadata so the prepared Dice Score/Farkle/Liar's Dice/Pig panels can show deeper stats.
+
+Qué se ha cambiado:
+- Dice Table Stats now works as a multigame dashboard.
+- Poker stats are isolated to the Dice Poker filter.
+- Free rolls and future minigames are represented in the roll data model.
+- The roll API contract is ready for mode/profile/context metadata while preserving existing payloads.
+- The visible page and help strings are translated in Spanish, English, and French.
+
+Cómo probarlo:
+1. Run the new migration.
+2. Open the Dice Table statistics page.
+3. Verify that it loads with existing data and does not require poker-only rows.
+4. Verify that dates are formatted as `dd/mm/YYYY HH:mm`.
+5. Verify that the Game mode filter appears.
+6. Select All and confirm global Dice Table stats, mode/type/count charts, top users, top sessions, and latest rolls appear.
+7. Select Dice Poker and confirm poker combination KPIs, doughnut, trend chart, and table appear.
+8. Confirm high card, pair, two pair, three of a kind, straight, full house, four of a kind, and five of a kind are represented.
+9. Confirm flush, straight flush, and royal flush do not appear.
+10. Verify legacy rows without a safe mode inference show as Legacy / Unknown instead of breaking.
+11. Select a non-poker mode with no metadata and confirm the translated empty-state message appears.
+12. Register a roll with the old payload, for example `dice_count`, `sides`, and `dice_type`, and confirm it still works.
+13. Register a roll with the new payload and confirm `game_mode_code`, `dice_profile_code`, `dice_count`, `dice_sides`, `roll_context`, `turn_index`, `round_index`, and `is_free_roll` are stored and returned.
+
+Date: 2026-06-03
+
+README Godot contract update:
+- Added `## Dice Table Godot Integration Contract` to `README.md`.
+- Documented the final backend contract for Godot after the Dice Table multigame stats/API refactor.
+- Included health, games, sessions, auth, headers, legacy payload, recommended payload, fields, code tables, request examples, response examples, error examples, compatibility notes, and important Dice Table/Dice Poker/Dice Score rules.
+- Documented that roll endpoints require a Bearer token and that anonymous/guest-style play should use a lightweight registered/logged-in account.
+- Documented `/up` as the backend health endpoint and clarified that backend-offline handling is a Godot transport concern rather than a Laravel JSON response.
+- Documented that unsupported game modes are rejected when creating sessions, while safe future mode codes can be recorded by roll payloads for forward-compatible stats.
+- `README.md` is now prepared to pass to the Godot project as the Dice Table integration contract.
+
+Not run:
+- Seeders were not executed.
+- Long tests were not executed.
+- No code changes were made for this documentation-only update.
+
 Date: 2026-06-02
 
 Statistics data fix and dashboard rebuild:
+- Frontend diagnosis: the bad vertical layout was caused by custom admin Blade classes not being compiled into a Filament theme. resources/css/app.css only scanned pagination/storage views, there was no resources/css/filament/admin/theme.css, AdminPanelProvider did not call viteTheme(), and public/build/manifest.json was missing before npm build.
+- Frontend diagnosis: Filament core assets were published under public/css/js/filament, so Filament itself was not missing. The missing piece was the custom theme for dashboard utility classes such as grid, xl:grid-cols-*, xl:col-span-2, and responsive filter/card layouts.
+- Frontend diagnosis: the admin panel also had no explicit full content width. AdminPanelProvider now uses maxContentWidth(Width::Full), sidebarCollapsibleOnDesktop(), and sidebarFullyCollapsibleOnDesktop() so the main content can expand when the sidebar is hidden.
+- CSS/assets issue found: added resources/css/filament/admin/theme.css, registered it in vite.config.js, registered it with ->viteTheme('resources/css/filament/admin/theme.css'), ran npm install, and ran npm run build. The generated theme CSS includes the dashboard grid classes and public/build/manifest.json now exists.
+- Dashboard theme decision: used Option A, Filament plus Tailwind with a proper Filament Vite theme. No external dashboard template was used.
 - Data issue analysis: the local database currently has users:1, games:1, game_sessions:0, dice_rolls:0, game_events:0, api_test_logs:0, so the dashboards had no activity rows to aggregate.
 - Data issue analysis: POST /api/v1/dice/roll called DiceRollService::rollStandalone(), which returned a non-persisted payload before this change. That meant API Testing and generic Godot dice calls produced visible responses but no dice_rolls rows.
 - Data issue analysis: dice_rolls.game_session_id was required and dice_rolls had no game_id, so generic rolls had no valid persistence target. Stats also filtered by dice_rolls/session/game, so those generic rolls could never appear.
 - Data issue analysis: POST /api/v1/me/ping updated last_seen_at from body context only; it did not record header client/game activity, update session activity, or leave a client activity trail for the dashboard.
+- Dice roll statistics diagnosis: generic rolls were not counted because they were not persisted, sessionless rolls had no game_id, and stats looked through dice_rolls/session/game. Generic, session, and Dice Table rolls now create dice_rolls rows with user_id, game_id when available, rolled_at, timestamps, JSON result, interpreted_results for poker, and combination_name when applicable.
+- Ping/online diagnosis: online activity was invisible because ping only updated the user context and did not write a durable client/server activity row. Ping now updates last_seen_at, resolves X-Game-Id/body game context, updates session last_activity_at when a session is present, records a heartbeat event for sessions, and writes client_activity_logs when the table exists.
 - Added dice_rolls.game_id plus nullable game_session_id migration for standalone direct-game rolls. Migrations were not run.
 - Added client_activity_logs migration, ClientActivityLog model, and ClientActivityLogger service for X-Game-Client, X-Game-Id, X-App-Version, X-Request-Id, endpoint, status, game, session, user, IP, and user agent tracking. Migrations were not run.
 - Updated login, ping, generic dice roll, session dice roll, and Dice Table roll endpoints to record activity when the new table exists.
 - Updated generic dice rolls to persist. Before the new migration is applied, they fall back to a real standalone game session so the old non-null game_session_id schema still records stats.
-- Rebuilt the main admin Dashboard with operational KPIs, server/client activity, latest pings, latest client activity, latest rolls, country distribution, and a larger activity chart.
+- Rebuilt the main admin Dashboard with compact header, environment/API status, operational KPIs, server/client activity, latest pings, latest client activity, latest rolls, country distribution, and a larger activity chart.
 - Rebuilt General, Session, Dice, and Dice Table dashboards with horizontal filters, include-demo-data toggles, KPI grids, improved chart layouts, direct game/session roll display, and activity tables.
 - Enabled Filament desktop sidebar collapse and full collapse.
-- Added optional DemoStatisticsSeeder. It is clearly marked demo through metadata.is_demo/demo_seed and is not registered in DatabaseSeeder.
+- Added optional DemoStatisticsSeeder with demo users, countries, sessions, participants, numeric rolls, poker rolls, varied combinations, and client activity logs. It is clearly marked demo through metadata.is_demo/demo_seed and is not registered in DatabaseSeeder.
 
 Manual validation to run when ready:
 - php artisan migrate
@@ -163,12 +332,29 @@ Manual validation to run when ready:
 - Call POST /api/v1/me/ping with current_game_code or X-Game-Id.
 - Call POST /api/v1/dice/roll and confirm dice_rolls/client_activity_logs receive rows.
 - Open /admin, General statistics, Game session stats, Dice stats, and Dice Table statistics. Toggle include demo data only when demo rows should be shown.
+- Hide the sidebar and confirm the main dashboard/statistics content expands to the available width.
+- Confirm cards and filters are horizontal on desktop, charts render, tables render, and empty states only appear when there is no matching real/demo data.
+- Confirm a numeric roll appears in Dice Statistics and a poker roll appears in Dice Table Statistics.
+
+Manual validation performed in this pass:
+- npm run build generated public/build/manifest.json and the Filament admin theme. The compiled theme contains grid, sm:grid-cols-2, md:grid-cols-3, xl:grid-cols-2/3/4/6, and xl:col-span-2.
+- POST /api/v1/auth/login with X-Game-Client=godot returned 200.
+- POST /api/v1/me/ping returned 200 and users online changed from 0 to 1.
+- POST /api/v1/dice/roll numeric returned 201 and created a standard dice_roll.
+- POST /api/v1/dice/roll poker returned 201 and created a poker dice_roll with interpreted_results and combination_name.
+- dice_rolls changed from 0 to 2; client_activity_logs changed from 0 to 4; Dice Statistics latest rolls count was 2; Dice Table Statistics latest rolls count was 1.
+- Dashboard latest activity/client/game resolved to the new calls.
+- Browser/sidebar click validation could not be executed in this Codex session because the in-app Browser tool was not available. Code-level validation confirms maxContentWidth(Width::Full), sidebar collapsible/full collapsible, route registration, compiled responsive grid CSS, and dashboard/stat page query smoke checks.
 
 Not run:
 - Seeders were not executed.
 - Tests were not executed.
 - Project migrations were not executed.
 - composer update was not executed.
+
+Commands run for frontend fix:
+- npm install
+- npm run build
 
 Date: 2026-06-02
 

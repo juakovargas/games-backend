@@ -15,6 +15,7 @@ use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\ValidationException;
 
 class DiceRollController extends Controller
@@ -31,13 +32,7 @@ class DiceRollController extends Controller
             $request,
             '/api/v1/dice/roll',
             201,
-            [
-                'roll_uuid' => $roll->roll_uuid,
-                'dice_type' => $roll->dice_type,
-                'dice_count' => $roll->dice_count,
-                'dice_sides' => $roll->dice_sides,
-                'combination_name' => $roll->combination_name,
-            ],
+            $this->rollActivityPayload($roll),
             $request->user(),
             $game ?? $roll->session?->game,
             $roll->session,
@@ -59,13 +54,7 @@ class DiceRollController extends Controller
             $request,
             "/api/v1/sessions/{$uuid}/dice/roll",
             201,
-            [
-                'roll_uuid' => $roll->roll_uuid,
-                'dice_type' => $roll->dice_type,
-                'dice_count' => $roll->dice_count,
-                'dice_sides' => $roll->dice_sides,
-                'combination_name' => $roll->combination_name,
-            ],
+            $this->rollActivityPayload($roll),
             $request->user(),
             $session->game,
             $session,
@@ -83,13 +72,7 @@ class DiceRollController extends Controller
             $request,
             "/api/v1/dice-table/sessions/{$uuid}/roll",
             201,
-            [
-                'roll_uuid' => $roll->roll_uuid,
-                'dice_type' => $roll->dice_type,
-                'dice_count' => $roll->dice_count,
-                'dice_sides' => $roll->dice_sides,
-                'combination_name' => $roll->combination_name,
-            ],
+            $this->rollActivityPayload($roll),
             $request->user(),
             $session->game,
             $session,
@@ -118,10 +101,15 @@ class DiceRollController extends Controller
 
         $baseQuery = DiceRoll::query()
             ->where('user_id', $user->id)
-            ->whereHas('session.game', fn ($query) => $query->where('code', 'dice-table'));
+            ->where(function ($query): void {
+                $query
+                    ->whereHas('game', fn ($gameQuery) => $gameQuery->where('code', 'dice-table'))
+                    ->orWhereHas('session.game', fn ($gameQuery) => $gameQuery->where('code', 'dice-table'));
+            });
 
         $combinationCounts = (clone $baseQuery)
             ->select('combination_name', DB::raw('count(*) as total'))
+            ->whereNotNull('combination_name')
             ->groupBy('combination_name')
             ->orderByDesc('total')
             ->get()
@@ -130,9 +118,27 @@ class DiceRollController extends Controller
                 'total' => (int) $roll->total,
             ]);
 
+        $modeExpression = $this->resolvedModeSql();
+        $modeCounts = (clone $baseQuery)
+            ->selectRaw("{$modeExpression} as game_mode_code, count(*) as total")
+            ->groupByRaw($modeExpression)
+            ->orderByDesc('total')
+            ->get()
+            ->map(fn (DiceRoll $roll) => [
+                'game_mode_code' => $roll->game_mode_code,
+                'total' => (int) $roll->total,
+            ]);
+
+        $freeRollsQuery = clone $baseQuery;
+        $this->diceRollsHaveColumn('is_free_roll')
+            ? $freeRollsQuery->where('is_free_roll', true)
+            : $freeRollsQuery->whereNull('game_session_id');
+
         return $this->success([
             'total_rolls' => (clone $baseQuery)->count(),
             'sessions_played' => (clone $baseQuery)->distinct('game_session_id')->count('game_session_id'),
+            'free_rolls' => $freeRollsQuery->count(),
+            'mode_counts' => $modeCounts,
             'combination_counts' => $combinationCounts,
             'latest_rolls' => DiceRollResource::collection(
                 (clone $baseQuery)->latest('rolled_at')->limit(10)->get(),
@@ -170,5 +176,34 @@ class DiceRollController extends Controller
         if (! $isParticipant) {
             throw new AuthorizationException('You are not allowed to read this session.');
         }
+    }
+
+    private function rollActivityPayload(DiceRoll $roll): array
+    {
+        return [
+            'roll_uuid' => $roll->roll_uuid,
+            'game_mode_code' => $roll->game_mode_code,
+            'dice_type' => $roll->dice_type,
+            'dice_profile_code' => $roll->dice_profile_code,
+            'dice_count' => $roll->dice_count,
+            'dice_sides' => $roll->dice_sides,
+            'roll_context' => $roll->roll_context,
+            'is_free_roll' => $roll->is_free_roll,
+            'combination_name' => $roll->combination_name,
+        ];
+    }
+
+    private function resolvedModeSql(): string
+    {
+        $gameModeColumn = $this->diceRollsHaveColumn('game_mode_code') ? 'game_mode_code' : 'NULL';
+
+        return "COALESCE({$gameModeColumn}, CASE WHEN dice_type = 'poker' AND combination_name IS NOT NULL THEN 'dice_poker' WHEN game_session_id IS NULL THEN 'free_roll' ELSE NULL END)";
+    }
+
+    private function diceRollsHaveColumn(string $column): bool
+    {
+        static $cache = [];
+
+        return $cache[$column] ??= Schema::hasColumn('dice_rolls', $column);
     }
 }

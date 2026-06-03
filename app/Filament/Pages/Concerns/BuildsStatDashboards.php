@@ -204,8 +204,8 @@ trait BuildsStatDashboards
         }
 
         return $value instanceof Carbon
-            ? $value->format('Y-m-d H:i')
-            : Carbon::parse($value)->format('Y-m-d H:i');
+            ? $value->format('d/m/Y H:i')
+            : Carbon::parse($value)->format('d/m/Y H:i');
     }
 
     public function formatDiceResults(mixed $value): string

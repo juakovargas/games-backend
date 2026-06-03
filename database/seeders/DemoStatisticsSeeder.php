@@ -169,19 +169,21 @@ class DemoStatisticsSeeder extends Seeder
             $participant = $participants[($index - 1) % $participants->count()];
             $rolledAt = $startedAt->copy()->addMinutes($index * 3);
             $combo = $this->combinationFor($day + $index);
+            $isNumeric = $index % 4 === 0;
+            $result = $isNumeric ? [($index % 12) + 1, (($index + $day) % 12) + 1] : $combo['result'];
 
             $roll = DiceRoll::query()->create([
                 ...(Schema::hasColumn('dice_rolls', 'game_id') ? ['game_id' => $game->id] : []),
                 'game_session_id' => $session->id,
                 'game_participant_id' => $participant->id,
                 'user_id' => $participant->user_id,
-                'dice_count' => 5,
-                'dice_sides' => 6,
-                'dice_type' => 'poker',
-                'result' => $combo['result'],
-                'interpreted_results' => $combo['result'],
-                'normalized_result' => implode(',', $combo['result']),
-                'combination_name' => $combo['name'],
+                'dice_count' => $isNumeric ? 2 : 5,
+                'dice_sides' => $isNumeric ? 12 : 6,
+                'dice_type' => $isNumeric ? 'standard' : 'poker',
+                'result' => $result,
+                'interpreted_results' => $isNumeric ? null : $result,
+                'normalized_result' => implode(',', $result),
+                'combination_name' => $isNumeric ? null : $combo['name'],
                 'roll_index' => $index,
                 'client_seed' => 'demo-statistics',
                 'server_seed' => 'demo-statistics',
@@ -206,19 +208,21 @@ class DemoStatisticsSeeder extends Seeder
             $user = $users[($index - 1) % $users->count()];
             $rolledAt = now()->subDays(18 - $index)->setTime(18, ($index * 3) % 60);
             $combo = $this->combinationFor($index);
+            $isNumeric = $index % 3 === 0;
+            $result = $isNumeric ? [($index % 20) + 1, (($index * 2) % 20) + 1, (($index * 3) % 20) + 1] : $combo['result'];
 
             $roll = DiceRoll::query()->create([
                 'game_id' => $game->id,
                 'game_session_id' => null,
                 'game_participant_id' => null,
                 'user_id' => $user->id,
-                'dice_count' => 5,
-                'dice_sides' => 6,
-                'dice_type' => 'poker',
-                'result' => $combo['result'],
-                'interpreted_results' => $combo['result'],
-                'normalized_result' => implode(',', $combo['result']),
-                'combination_name' => $combo['name'],
+                'dice_count' => $isNumeric ? 3 : 5,
+                'dice_sides' => $isNumeric ? 20 : 6,
+                'dice_type' => $isNumeric ? 'standard' : 'poker',
+                'result' => $result,
+                'interpreted_results' => $isNumeric ? null : $result,
+                'normalized_result' => implode(',', $result),
+                'combination_name' => $isNumeric ? null : $combo['name'],
                 'client_seed' => 'demo-statistics-standalone',
                 'server_seed' => 'demo-statistics-standalone',
                 'server_hash' => hash('sha256', 'demo-statistics-standalone-' . $index),
