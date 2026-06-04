@@ -178,7 +178,7 @@ Invalid client headers:
 
 ## Dice Table Godot Integration Contract
 
-Updated: 2026-06-03.
+Updated: 2026-06-04.
 
 Summary of changes:
 
@@ -186,6 +186,7 @@ Summary of changes:
 - Dice Poker, Dice Score, Free Roll, Farkle, Liar's Dice, and Pig can share the same roll endpoint contract.
 - New recommended roll fields are `game_mode_code`, `dice_profile_code`, `roll_context`, `turn_index`, `round_index`, and `is_free_roll`.
 - Legacy roll payloads with `dice_count`, `sides`, and `dice_type` remain supported.
+- Free Dice Roller profiles now include numeric D4/D6/D8/D10/D12/D20/D100, poker dice, and Fate/Fudge dice.
 
 ### Base URL
 
@@ -465,8 +466,9 @@ Legacy notes:
 
 - `sides` is still accepted.
 - `dice_sides` is the new recommended name.
-- `dice_type` may still be `standard` or `poker`.
+- `dice_type` may still be `standard` or `poker`; new Godot free-roll clients should use `numeric`, `poker`, or `fate`.
 - If `dice_type = poker`, the backend forces 6 sides.
+- If `dice_type = fate`, the backend uses 3 sides and returns symbolic `interpreted_results`.
 - Godot must not send official dice results. Laravel always generates `result`.
 
 ### New Recommended Roll Payload
@@ -497,6 +499,8 @@ Roll validation:
 - Recommended required fields from Godot are `game_mode_code`, `dice_type`, `dice_profile_code`, `dice_count`, `dice_sides`, `roll_context`, and `is_free_roll`.
 - `dice_count` must be an integer from 1 to `GAMES_API_MAX_DICE_COUNT`.
 - `dice_sides` or `sides` must be an integer from 2 to `GAMES_API_MAX_DICE_SIDES`.
+- `dice_type = poker` must use `dice_sides = 6`.
+- `dice_type = fate` must use `dice_sides = 3`.
 - `dice_type`, `game_mode_code`, `dice_profile_code`, and `roll_context` must be short safe strings.
 - `roll_index`, `turn_index`, and `round_index` are optional integers from 0 to 65535.
 - `metadata` must be a JSON object/array and must not be oversized.
@@ -525,20 +529,24 @@ Roll endpoints accept safe future `game_mode_code` values so data can be recorde
 
 | Code | Meaning |
 |---|---|
-| `standard` | Numeric dice. |
+| `numeric` | Numeric dice. Recommended for the Free Dice Roller. |
+| `standard` | Legacy alias for numeric dice. |
 | `poker` | Poker dice with faces 9, 10, J, Q, K, A. |
+| `fate` | Fate/Fudge dice with symbolic faces `-`, `0`, `+`. |
 
 `dice_profile_code`:
 
 | Code | Meaning |
 |---|---|
-| `poker_faces_a_k_q_j_10_9` | 6-sided poker dice, numeric result maps to A/K/Q/J/10/9 symbols. |
-| `standard_d6` | Standard six-sided numeric die. |
 | `standard_d4` | Standard four-sided numeric die. |
+| `standard_d6` | Standard six-sided numeric die. |
 | `standard_d8` | Standard eight-sided numeric die. |
 | `standard_d10` | Standard ten-sided numeric die. |
 | `standard_d12` | Standard twelve-sided numeric die. |
 | `standard_d20` | Standard twenty-sided numeric die. |
+| `standard_d100` | Standard percentile numeric die. |
+| `poker_faces_a_k_q_j_10_9` | 6-sided poker dice, numeric result maps to 9/10/J/Q/K/A symbols. |
+| `fate_fudge_minus_blank_plus` | 3-sided Fate/Fudge dice, numeric result maps to `-`/`0`/`+` symbols. |
 
 `roll_context`:
 
@@ -609,17 +617,34 @@ Dice Score:
 }
 ```
 
-Free Roll:
+Free Roll D20:
 
 ```json
 {
   "game_mode_code": "free_roll",
-  "dice_type": "standard",
-  "dice_profile_code": "standard_d6",
-  "dice_count": 12,
-  "dice_sides": 6,
+  "dice_type": "numeric",
+  "dice_profile_code": "standard_d20",
+  "dice_count": 3,
+  "dice_sides": 20,
   "roll_context": "free_roll",
   "is_free_roll": true
+}
+```
+
+Fate/Fudge Free Roll:
+
+```json
+{
+  "game_mode_code": "free_roll",
+  "dice_type": "fate",
+  "dice_profile_code": "fate_fudge_minus_blank_plus",
+  "dice_count": 4,
+  "dice_sides": 3,
+  "roll_context": "free_roll",
+  "is_free_roll": true,
+  "metadata": {
+    "screen": "free_dice_roller"
+  }
 }
 ```
 
@@ -706,6 +731,8 @@ Poker roll response:
     "result": [6, 5, 5, 3, 1],
     "interpreted_results": ["A", "K", "K", "J", "9"],
     "normalized_result": "A,K,K,J,9",
+    "total": null,
+    "readable_summary": "pair",
     "combination_name": "pair",
     "roll_index": null,
     "turn_index": 1,
@@ -713,7 +740,8 @@ Poker roll response:
     "is_free_roll": false,
     "client_seed": null,
     "server_hash": "sha256-hash",
-    "rolled_at": "2026-06-03T10:20:00.000000Z",
+    "rolled_at": "2026-06-04T10:20:00.000000Z",
+    "persisted": true,
     "metadata": {
       "client_metadata": null,
       "evaluation": {
@@ -728,7 +756,7 @@ Poker roll response:
 }
 ```
 
-Standard/free roll response:
+Numeric D20 free roll response:
 
 ```json
 {
@@ -742,14 +770,16 @@ Standard/free roll response:
     "user_id": 1,
     "roll_uuid": "ffffffff-ffff-4fff-8fff-ffffffffffff",
     "dice_count": 3,
-    "sides": 6,
-    "dice_sides": 6,
-    "dice_type": "standard",
-    "dice_profile_code": "standard_d6",
+    "sides": 20,
+    "dice_sides": 20,
+    "dice_type": "numeric",
+    "dice_profile_code": "standard_d20",
     "roll_context": "free_roll",
-    "result": [2, 4, 6],
-    "interpreted_results": null,
-    "normalized_result": "2,4,6",
+    "result": [18, 4, 12],
+    "interpreted_results": ["18", "4", "12"],
+    "normalized_result": "18,4,12",
+    "total": 34,
+    "readable_summary": "Total 34",
     "combination_name": null,
     "roll_index": null,
     "turn_index": null,
@@ -757,18 +787,76 @@ Standard/free roll response:
     "is_free_roll": true,
     "client_seed": null,
     "server_hash": "sha256-hash",
-    "rolled_at": "2026-06-03T10:25:00.000000Z",
+    "rolled_at": "2026-06-04T10:25:00.000000Z",
+    "persisted": true,
     "metadata": {
       "client_metadata": null,
       "evaluation": {
-        "normalized_result": "2,4,6",
+        "normalized_result": "18,4,12",
         "combination_name": null,
         "counts": {
-          "2": 1,
+          "18": 1,
           "4": 1,
-          "6": 1
+          "12": 1
         },
-        "readable_summary": "2, 4, 6"
+        "total": 34,
+        "readable_summary": "Total 34"
+      },
+      "persisted": true,
+      "standalone": true
+    }
+  },
+  "message": "Dice rolled."
+}
+```
+
+Fate/Fudge free roll response:
+
+```json
+{
+  "success": true,
+  "data": {
+    "id": 125,
+    "game_id": 1,
+    "game_mode_code": "free_roll",
+    "game_session_id": null,
+    "game_participant_id": null,
+    "user_id": 1,
+    "roll_uuid": "abababab-abab-4aba-8aba-abababababab",
+    "dice_count": 4,
+    "sides": 3,
+    "dice_sides": 3,
+    "dice_type": "fate",
+    "dice_profile_code": "fate_fudge_minus_blank_plus",
+    "roll_context": "free_roll",
+    "result": [-1, 0, 1, 1],
+    "interpreted_results": ["-", "0", "+", "+"],
+    "normalized_result": "-,0,+,+",
+    "total": 1,
+    "readable_summary": "Fate total +1",
+    "combination_name": null,
+    "roll_index": null,
+    "turn_index": null,
+    "round_index": null,
+    "is_free_roll": true,
+    "client_seed": null,
+    "server_hash": "sha256-hash",
+    "rolled_at": "2026-06-04T10:26:00.000000Z",
+    "persisted": true,
+    "metadata": {
+      "client_metadata": {
+        "screen": "free_dice_roller"
+      },
+      "evaluation": {
+        "normalized_result": "-,0,+,+",
+        "combination_name": null,
+        "counts": {
+          "-1": 1,
+          "0": 1,
+          "1": 2
+        },
+        "total": 1,
+        "readable_summary": "Fate total +1"
       },
       "persisted": true,
       "standalone": true
@@ -838,19 +926,25 @@ The backend still accepts:
 - `sides` instead of `dice_sides`.
 - `dice_count` without explicit mode/profile/context.
 - `dice_type = standard`.
+- `dice_type = numeric`.
 - `dice_type = poker`.
+- `dice_type = fate`.
 - `client_seed`.
 - `metadata` as optional JSON.
 
 Godot should now send:
 
 - `game_mode_code` to identify the actual Dice Table minigame.
+- `dice_type = numeric`, `poker`, or `fate`.
 - `dice_profile_code` to identify the concrete die profile.
 - `dice_sides` instead of `sides`.
 - `roll_context` to explain why the roll happened.
 - `is_free_roll` to separate sandbox/free rolls from match rolls.
 - `turn_index` and `round_index` when the game has turns/rounds.
 - Mode-specific `metadata` for stats that cannot be inferred from dice alone.
+- Display `interpreted_results` for numeric, poker, and Fate/Fudge dice.
+- Use `result` to calculate numeric and Fate/Fudge totals, or read the normalized `total` field.
+- Do not treat Fate/Fudge dice as normal D3 values; their public display faces are `-`, `0`, and `+`.
 
 ### Important Game Rules
 
@@ -862,6 +956,7 @@ Godot should now send:
 - There is no flush, straight flush, royal flush, or color in Dice Poker.
 - `five_of_a_kind` means Repoker / five equal dice. It does not imply wildcards.
 - Laravel generates official results. Godot must animate/render the returned `result`, not invent it client-side.
+- Fate/Fudge dice store numeric values `-1`, `0`, and `1`, but Godot should render their symbolic `interpreted_results`.
 
 ### Poker Dice Mapping
 
@@ -875,6 +970,18 @@ For `dice_type = poker` and `dice_profile_code = poker_faces_a_k_q_j_10_9`:
 | 4 | Q |
 | 5 | K |
 | 6 | A |
+
+### Fate/Fudge Dice Mapping
+
+For `dice_type = fate` and `dice_profile_code = fate_fudge_minus_blank_plus`:
+
+| Numeric result | Display face |
+|---:|---|
+| -1 | `-` |
+| 0 | `0` |
+| 1 | `+` |
+
+The roll total is the sum of the numeric `result` array.
 
 Shared combination codes:
 
@@ -900,8 +1007,8 @@ Shared combination codes:
 7. Create a session.
 8. Join a session if needed.
 9. Request a dice roll.
-10. Animate dice in Godot using numeric `result` values.
-11. Read `interpreted_results` for poker dice symbols.
+10. Animate dice in Godot from the returned `result` values.
+11. Display `interpreted_results` for numeric, poker, and Fate/Fudge dice.
 12. Read stats endpoints when needed.
 
 ## Poker Dice Mapping
@@ -926,6 +1033,8 @@ Example poker response fields:
   "combination_name": "pair"
 }
 ```
+
+For Fate/Fudge dice, render `interpreted_results` as `-`, `0`, and `+`; do not render the numeric values as D3 faces.
 
 Godot must not send official results. Laravel always generates the official roll.
 
@@ -1018,7 +1127,7 @@ curl http://127.0.0.1:8000/api/v1/games/dice-table/modes \
   -H "X-Request-Id: 66666666-6666-4666-8666-666666666666"
 ```
 
-Generic dice roll 10d20:
+Free Dice Roller D20 x3:
 
 ```bash
 curl -X POST http://127.0.0.1:8000/api/v1/dice/roll \
@@ -1029,10 +1138,10 @@ curl -X POST http://127.0.0.1:8000/api/v1/dice/roll \
   -H "X-App-Version: 0.1.0" \
   -H "X-Request-Id: 77777777-7777-4777-8777-777777777777" \
   -H "Authorization: Bearer TOKEN" \
-  -d "{\"dice_count\":10,\"sides\":20,\"dice_type\":\"standard\"}"
+  -d "{\"game_mode_code\":\"free_roll\",\"dice_type\":\"numeric\",\"dice_profile_code\":\"standard_d20\",\"dice_count\":3,\"dice_sides\":20,\"roll_context\":\"free_roll\",\"is_free_roll\":true}"
 ```
 
-Generic dice roll 5d4:
+Free Dice Roller Fate/Fudge 4 dice:
 
 ```bash
 curl -X POST http://127.0.0.1:8000/api/v1/dice/roll \
@@ -1043,10 +1152,10 @@ curl -X POST http://127.0.0.1:8000/api/v1/dice/roll \
   -H "X-App-Version: 0.1.0" \
   -H "X-Request-Id: 88888888-8888-4888-8888-888888888888" \
   -H "Authorization: Bearer TOKEN" \
-  -d "{\"dice_count\":5,\"sides\":4,\"dice_type\":\"standard\"}"
+  -d "{\"game_mode_code\":\"free_roll\",\"dice_type\":\"fate\",\"dice_profile_code\":\"fate_fudge_minus_blank_plus\",\"dice_count\":4,\"dice_sides\":3,\"roll_context\":\"free_roll\",\"is_free_roll\":true}"
 ```
 
-Poker dice roll, 3 dice:
+Poker dice roll, 5 dice:
 
 ```bash
 curl -X POST http://127.0.0.1:8000/api/v1/dice/roll \
@@ -1057,7 +1166,7 @@ curl -X POST http://127.0.0.1:8000/api/v1/dice/roll \
   -H "X-App-Version: 0.1.0" \
   -H "X-Request-Id: 99999999-9999-4999-8999-999999999999" \
   -H "Authorization: Bearer TOKEN" \
-  -d "{\"dice_count\":3,\"sides\":6,\"dice_type\":\"poker\"}"
+  -d "{\"game_mode_code\":\"dice_poker\",\"dice_type\":\"poker\",\"dice_profile_code\":\"poker_faces_a_k_q_j_10_9\",\"dice_count\":5,\"dice_sides\":6,\"roll_context\":\"turn_roll\",\"is_free_roll\":false}"
 ```
 
 Create Dice Table session:
@@ -1215,4 +1324,4 @@ if token != "":
     headers.append("Authorization: Bearer " + token)
 ```
 
-For poker dice, animate from `result` numbers and render symbols from `interpreted_results`.
+For numeric, poker, and Fate/Fudge dice, animate from `result` values and render display faces from `interpreted_results`.

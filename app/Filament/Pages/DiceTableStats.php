@@ -70,9 +70,13 @@ class DiceTableStats extends Page
 
     public function gameModeOptions(): array
     {
-        $codes = $this->diceTableRollsBaseQuery()
-            ->selectRaw($this->resolvedModeSql() . ' as resolved_mode_code')
-            ->groupByRaw($this->resolvedModeSql())
+        $resolvedRolls = $this->diceTableRollsBaseQuery()
+            ->selectRaw($this->resolvedModeSql() . ' as resolved_mode_code');
+
+        $codes = DB::query()
+            ->fromSub($resolvedRolls, 'resolved_rolls')
+            ->whereNotNull('resolved_mode_code')
+            ->distinct()
             ->orderBy('resolved_mode_code')
             ->pluck('resolved_mode_code')
             ->filter()
@@ -290,13 +294,19 @@ class DiceTableStats extends Page
 
     public function rollsByMode(): Collection
     {
-        return $this->diceTableRollsQuery()
-            ->selectRaw($this->resolvedModeSql() . ' as resolved_mode_code, COUNT(*) as total')
-            ->groupByRaw($this->resolvedModeSql())
+        $resolvedRolls = $this->diceTableRollsQuery()
+            ->selectRaw($this->resolvedModeSql() . ' as resolved_mode_code');
+
+        return DB::query()
+            ->fromSub($resolvedRolls, 'resolved_rolls')
+            ->select('resolved_mode_code')
+            ->selectRaw('COUNT(*) as total')
+            ->whereNotNull('resolved_mode_code')
+            ->groupBy('resolved_mode_code')
             ->orderByDesc('total')
             ->limit(12)
             ->get()
-            ->map(fn (DiceRoll $roll): array => [
+            ->map(fn (object $roll): array => [
                 'mode_code' => $roll->resolved_mode_code,
                 'mode' => $this->gameModeLabel($roll->resolved_mode_code),
                 'total' => (int) $roll->total,
@@ -558,9 +568,15 @@ class DiceTableStats extends Page
 
     private function mostUsedGameMode(): string
     {
-        $code = $this->diceTableRollsQuery()
-            ->selectRaw($this->resolvedModeSql() . ' as resolved_mode_code, COUNT(*) as total')
-            ->groupByRaw($this->resolvedModeSql())
+        $resolvedRolls = $this->diceTableRollsQuery()
+            ->selectRaw($this->resolvedModeSql() . ' as resolved_mode_code');
+
+        $code = DB::query()
+            ->fromSub($resolvedRolls, 'resolved_rolls')
+            ->select('resolved_mode_code')
+            ->selectRaw('COUNT(*) as total')
+            ->whereNotNull('resolved_mode_code')
+            ->groupBy('resolved_mode_code')
             ->orderByDesc('total')
             ->value('resolved_mode_code');
 

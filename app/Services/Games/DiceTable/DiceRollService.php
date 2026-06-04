@@ -17,8 +17,7 @@ class DiceRollService
 {
     public function __construct(
         private readonly PokerDiceEvaluator $evaluator,
-    ) {
-    }
+    ) {}
 
     /**
      * @throws AuthorizationException
@@ -198,31 +197,56 @@ class DiceRollService
 
     private function generate(array $data): array
     {
-        $diceType = $data['dice_type'] ?? 'standard';
-        $diceCount = (int) ($data['dice_count'] ?? ($diceType === 'poker' ? 5 : 1));
-        $sides = (int) ($data['dice_sides'] ?? $data['sides'] ?? 6);
+        $diceType = DiceProfileCatalog::inferDiceType($data['dice_type'] ?? null, $data['dice_profile_code'] ?? null);
+        $diceCount = (int) ($data['dice_count'] ?? match ($diceType) {
+            DiceProfileCatalog::TYPE_POKER => 5,
+            DiceProfileCatalog::TYPE_FATE => 4,
+            default => 1,
+        });
+        $sides = (int) ($data['dice_sides'] ?? $data['sides'] ?? match ($diceType) {
+            DiceProfileCatalog::TYPE_FATE => DiceProfileCatalog::FATE_SIDES,
+            default => 6,
+        });
 
-        if ($diceType === 'poker') {
+        if ($diceType === DiceProfileCatalog::TYPE_POKER) {
             $sides = 6;
+        } elseif ($diceType === DiceProfileCatalog::TYPE_FATE) {
+            $sides = DiceProfileCatalog::FATE_SIDES;
         }
 
         $result = [];
 
         for ($i = 0; $i < $diceCount; $i++) {
-            $result[] = random_int(1, $sides);
+            $result[] = $diceType === DiceProfileCatalog::TYPE_FATE
+                ? random_int(-1, 1)
+                : random_int(1, $sides);
         }
 
-        $interpretedResults = null;
+        $interpretedResults = array_map(static fn (int $value): string => (string) $value, $result);
+        $total = array_sum($result);
         $evaluation = [
             'normalized_result' => implode(',', $result),
             'combination_name' => null,
             'counts' => array_count_values($result),
-            'readable_summary' => implode(', ', $result),
+            'total' => $total,
+            'readable_summary' => "Total {$total}",
         ];
 
-        if ($diceType === 'poker') {
+        if ($diceType === DiceProfileCatalog::TYPE_POKER) {
             $interpretedResults = $this->evaluator->interpretNumericResults($result);
             $evaluation = $this->evaluator->evaluate($interpretedResults);
+        } elseif ($diceType === DiceProfileCatalog::TYPE_FATE) {
+            $interpretedResults = array_map(
+                static fn (int $value): string => DiceProfileCatalog::fateSymbolForValue($value),
+                $result,
+            );
+            $evaluation = [
+                'normalized_result' => implode(',', $interpretedResults),
+                'combination_name' => null,
+                'counts' => array_count_values($result),
+                'total' => $total,
+                'readable_summary' => 'Fate total '.DiceProfileCatalog::formatSignedTotal($total),
+            ];
         }
 
         return [
@@ -273,6 +297,10 @@ class DiceRollService
 
         if ($generated['dice_type'] === 'poker') {
             return 'poker_faces_a_k_q_j_10_9';
+        }
+
+        if ($generated['dice_type'] === DiceProfileCatalog::TYPE_FATE) {
+            return DiceProfileCatalog::FATE_PROFILE;
         }
 
         return "standard_d{$generated['sides']}";

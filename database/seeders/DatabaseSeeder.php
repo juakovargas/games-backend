@@ -39,10 +39,39 @@ class DatabaseSeeder extends Seeder
             ['code' => 'dice-table'],
             [
                 'name' => 'Dice Table',
-                'description' => 'Poker dice table game.',
+                'description' => 'Multi-game dice table.',
                 'is_active' => true,
             ],
         );
+
+        foreach ([
+            'dice_poker' => [
+                'name' => 'Dice Poker',
+                'description' => 'Poker-dice hand ranking mode.',
+                'min_players' => 1,
+                'max_players' => 4,
+            ],
+            'dice_score' => [
+                'name' => 'Dice Score',
+                'description' => 'Category scoring with poker dice.',
+                'min_players' => 1,
+                'max_players' => 4,
+            ],
+            'free_roll' => [
+                'name' => 'Free Roll',
+                'description' => 'Free sandbox rolls for numeric, poker, and Fate/Fudge dice.',
+                'min_players' => 1,
+                'max_players' => 1,
+            ],
+        ] as $code => $mode) {
+            $diceTable->modes()->updateOrCreate(
+                ['code' => $code],
+                [
+                    ...$mode,
+                    'is_active' => true,
+                ],
+            );
+        }
 
         $diceTable->modes()->updateOrCreate(
             ['code' => 'solo-test'],
