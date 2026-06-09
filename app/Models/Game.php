@@ -37,4 +37,14 @@ class Game extends Model
     {
         return $this->hasMany(GameSession::class);
     }
+
+    public function diceTableRooms(): HasMany
+    {
+        return $this->hasMany(DiceTableRoom::class);
+    }
+
+    public function diceTableSessionStates(): HasMany
+    {
+        return $this->hasMany(DiceTableSessionState::class);
+    }
 }

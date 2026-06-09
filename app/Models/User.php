@@ -4,6 +4,8 @@ namespace App\Models;
 
 // use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Database\Factories\UserFactory;
+use Filament\Models\Contracts\FilamentUser;
+use Filament\Panel;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -12,8 +14,6 @@ use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Laravel\Sanctum\Contracts\HasApiTokens as HasApiTokensContract;
 use Laravel\Sanctum\HasApiTokens;
-use Filament\Models\Contracts\FilamentUser;
-use Filament\Panel;
 
 class User extends Authenticatable implements FilamentUser, HasApiTokensContract
 {
@@ -75,6 +75,36 @@ class User extends Authenticatable implements FilamentUser, HasApiTokensContract
     public function diceRolls(): HasMany
     {
         return $this->hasMany(DiceRoll::class);
+    }
+
+    public function diceTableMatchSummaries(): HasMany
+    {
+        return $this->hasMany(DiceTableMatchSummary::class);
+    }
+
+    public function diceTableMatchPlayers(): HasMany
+    {
+        return $this->hasMany(DiceTableMatchPlayer::class);
+    }
+
+    public function diceTableUserStat(): HasOne
+    {
+        return $this->hasOne(DiceTableUserStat::class);
+    }
+
+    public function ownedDiceTableRooms(): HasMany
+    {
+        return $this->hasMany(DiceTableRoom::class, 'owner_user_id');
+    }
+
+    public function diceTableRoomParticipants(): HasMany
+    {
+        return $this->hasMany(DiceTableRoomParticipant::class);
+    }
+
+    public function diceTableSessionActions(): HasMany
+    {
+        return $this->hasMany(DiceTableSessionAction::class);
     }
 
     /**

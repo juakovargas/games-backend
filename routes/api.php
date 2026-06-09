@@ -2,6 +2,8 @@
 
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\DiceRollController;
+use App\Http\Controllers\Api\V1\DiceTableMatchSummaryController;
+use App\Http\Controllers\Api\V1\DiceTableRoomController;
 use App\Http\Controllers\Api\V1\GameController;
 use App\Http\Controllers\Api\V1\GameSessionController;
 use App\Http\Controllers\Api\V1\MeController;
@@ -37,6 +39,22 @@ Route::prefix('v1')->middleware(['game_client', 'throttle:api-default'])->group(
         Route::post('/dice-table/sessions/{uuid}/roll', [DiceRollController::class, 'roll'])
             ->middleware('throttle:api-dice-roll');
         Route::get('/dice-table/sessions/{uuid}/rolls', [DiceRollController::class, 'index']);
-        Route::get('/dice-table/me/stats', [DiceRollController::class, 'myStats']);
+
+        Route::post('/dice-table/matches/summary', [DiceTableMatchSummaryController::class, 'store']);
+        Route::get('/dice-table/me/stats', [DiceTableMatchSummaryController::class, 'myStats']);
+        Route::get('/dice-table/me/matches', [DiceTableMatchSummaryController::class, 'myMatches']);
+        Route::get('/dice-table/stats/global', [DiceTableMatchSummaryController::class, 'globalStats']);
+        Route::get('/dice-table/stats/dice-poker/hands', [DiceTableMatchSummaryController::class, 'dicePokerHandStats']);
+        Route::get('/dice-table/rankings', [DiceTableMatchSummaryController::class, 'rankings']);
+
+        Route::post('/dice-table/rooms', [DiceTableRoomController::class, 'store'])
+            ->middleware('throttle:api-session');
+        Route::post('/dice-table/rooms/{roomCode}/join', [DiceTableRoomController::class, 'join'])
+            ->middleware('throttle:api-session');
+        Route::get('/dice-table/sessions/{sessionUuid}/state', [DiceTableRoomController::class, 'state']);
+        Route::post('/dice-table/sessions/{sessionUuid}/actions', [DiceTableRoomController::class, 'action'])
+            ->middleware('throttle:api-dice-roll');
+        Route::post('/dice-table/sessions/{sessionUuid}/leave', [DiceTableRoomController::class, 'leave'])
+            ->middleware('throttle:api-session');
     });
 });

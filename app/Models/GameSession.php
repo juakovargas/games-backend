@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Str;
 
 class GameSession extends Model
@@ -15,10 +16,15 @@ class GameSession extends Model
     use HasFactory;
 
     public const STATUS_PENDING = 'pending';
+
     public const STATUS_WAITING = 'waiting';
+
     public const STATUS_ACTIVE = 'active';
+
     public const STATUS_PAUSED = 'paused';
+
     public const STATUS_FINISHED = 'finished';
+
     public const STATUS_CANCELLED = 'cancelled';
 
     public const STATUSES = [
@@ -98,5 +104,15 @@ class GameSession extends Model
     public function diceRolls(): HasMany
     {
         return $this->hasMany(DiceRoll::class);
+    }
+
+    public function diceTableSessionState(): HasOne
+    {
+        return $this->hasOne(DiceTableSessionState::class);
+    }
+
+    public function diceTableActions(): HasMany
+    {
+        return $this->hasMany(DiceTableSessionAction::class);
     }
 }

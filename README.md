@@ -178,13 +178,15 @@ Invalid client headers:
 
 ## Dice Table Godot Integration Contract
 
-Updated: 2026-06-04.
+Updated: 2026-06-09.
 
 Summary of changes:
 
 - Dice Table is now documented as the multi-game dice container.
 - Dice Poker, Dice Score, Free Roll, Farkle, Liar's Dice, and Pig can share the same roll endpoint contract.
 - New recommended roll fields are `game_mode_code`, `dice_profile_code`, `roll_context`, `turn_index`, `round_index`, and `is_free_roll`.
+- Match summary submission and Dice Table stats/rankings endpoints are available for Godot end-of-match analytics.
+- Polling-based private online rooms are available for two-player Dice Poker.
 - Legacy roll payloads with `dice_count`, `sides`, and `dice_type` remain supported.
 - Free Dice Roller profiles now include numeric D4/D6/D8/D10/D12/D20/D100, poker dice, and Fate/Fudge dice.
 
@@ -220,7 +222,7 @@ POST /api/v1/auth/register
 POST /api/v1/auth/login
 ```
 
-### Protected Session And Roll Endpoints
+### Protected Gameplay, Match, And Stats Endpoints
 
 These endpoints require `Authorization: Bearer TOKEN`:
 
@@ -237,7 +239,12 @@ POST /api/v1/sessions/{uuid}/dice/roll
 POST /api/v1/dice/roll
 POST /api/v1/dice-table/sessions/{uuid}/roll
 GET /api/v1/dice-table/sessions/{uuid}/rolls
+POST /api/v1/dice-table/matches/summary
 GET /api/v1/dice-table/me/stats
+GET /api/v1/dice-table/me/matches
+GET /api/v1/dice-table/stats/global
+GET /api/v1/dice-table/stats/dice-poker/hands
+GET /api/v1/dice-table/rankings
 ```
 
 Recommended roll endpoint for standalone/free Dice Table rolls:
@@ -866,6 +873,176 @@ Fate/Fudge free roll response:
 }
 ```
 
+### Match Summary And Stats
+
+Godot can submit a Dice Table match summary after a local Dice Poker match ends:
+
+```text
+POST /api/v1/dice-table/matches/summary
+```
+
+This endpoint requires `Authorization: Bearer TOKEN` and the normal Godot client headers. The stored match summaries and aggregates are for analytics, profile stats, and player-facing rankings. They are not authoritative anti-cheat or competitive verification yet, because the summary is built client-side.
+
+After this route is deployed and tested, Godot can enable:
+
+```gdscript
+StatsApiService.SUBMIT_MATCH_SUMMARY_ENABLED = true
+```
+
+Match summary request:
+
+```json
+{
+  "game_code": "dice-table",
+  "game_mode_code": "dice_poker",
+  "backend_session_uuid": null,
+  "play_mode": "vs_ai",
+  "ai_difficulty": "normal",
+  "started_at": "2026-06-05T10:00:00Z",
+  "finished_at": "2026-06-05T10:05:00Z",
+  "duration_seconds": 300,
+  "player_count": 2,
+  "winner_player_index": 1,
+  "winner_display_name": "Joaquin",
+  "best_hand": {
+    "player_index": 1,
+    "hand_code": "four_of_a_kind",
+    "hand_label": "Four of a kind",
+    "faces": ["K", "K", "K", "K", "9"],
+    "rank": 7,
+    "round": 1
+  },
+  "hand_counts": {
+    "high_card": 2,
+    "pair": 3,
+    "two_pair": 1,
+    "three_of_a_kind": 0,
+    "straight": 0,
+    "full_house": 1,
+    "four_of_a_kind": 1,
+    "five_of_a_kind": 0
+  },
+  "players": [
+    {
+      "player_index": 1,
+      "display_name": "Joaquin",
+      "auth_provider": "guest",
+      "is_ai": false,
+      "rounds_won": 1,
+      "total_rolls": 6,
+      "best_hand_code": "four_of_a_kind",
+      "best_hand_faces": ["K", "K", "K", "K", "9"]
+    },
+    {
+      "player_index": 2,
+      "display_name": "Bot",
+      "auth_provider": "ai",
+      "is_ai": true,
+      "ai_difficulty": "normal",
+      "rounds_won": 0,
+      "total_rolls": 5,
+      "best_hand_code": "pair",
+      "best_hand_faces": ["A", "A", "Q", "J", "9"]
+    }
+  ],
+  "roll_source_summary": {
+    "server": 7,
+    "server_session": 4,
+    "local_fallback": 1
+  },
+  "metadata": {
+    "client": "godot",
+    "app_version": "0.1.0"
+  }
+}
+```
+
+Successful match summary response:
+
+```json
+{
+  "success": true,
+  "data": {
+    "id": 1,
+    "uuid": "11111111-1111-4111-8111-111111111111",
+    "game_code": "dice-table",
+    "game_mode_code": "dice_poker",
+    "created_at": "2026-06-05T10:05:05.000000Z",
+    "stats_updated": true
+  },
+  "message": "Match summary saved."
+}
+```
+
+Read endpoints:
+
+```text
+GET /api/v1/dice-table/me/stats
+GET /api/v1/dice-table/me/matches?page=1&per_page=15&game_mode_code=dice_poker&play_mode=vs_ai
+GET /api/v1/dice-table/stats/global
+GET /api/v1/dice-table/stats/dice-poker/hands
+GET /api/v1/dice-table/rankings?type=wins&limit=50
+```
+
+Ranking types:
+
+```text
+wins
+best_hand
+games_played
+four_of_a_kind
+five_of_a_kind
+```
+
+Stats response shape:
+
+```json
+{
+  "success": true,
+  "data": {
+    "games_played": 10,
+    "games_won": 6,
+    "games_lost": 4,
+    "games_drawn": 0,
+    "vs_ai_games_played": 8,
+    "vs_ai_games_won": 5,
+    "local_games_played": 2,
+    "online_games_played": 0,
+    "total_rolls": 123,
+    "server_rolls": 120,
+    "local_fallback_rolls": 3,
+    "best_dice_poker_hand": {
+      "code": "four_of_a_kind",
+      "rank": 7,
+      "faces": ["K", "K", "K", "K", "9"],
+      "at": "2026-06-05T10:05:00.000000Z"
+    },
+    "hand_counts": {
+      "high_card": 0,
+      "pair": 0,
+      "two_pair": 0,
+      "three_of_a_kind": 0,
+      "straight": 0,
+      "full_house": 0,
+      "four_of_a_kind": 0,
+      "five_of_a_kind": 0
+    }
+  },
+  "message": null
+}
+```
+
+Stats aggregation behavior:
+
+- `games_played` increments for every saved summary from the authenticated user.
+- The authenticated user is attached to player index `1` when that row is a non-AI player, otherwise to the first non-AI player.
+- Wins count when `winner_player_index` matches that inferred current-player row. A winner on another row counts as a loss. A missing winner counts as a draw.
+- `total_rolls` uses the current player's `total_rolls`, falling back to player index `1`.
+- `server_rolls` adds `roll_source_summary.server` and `roll_source_summary.server_session`.
+- `local_fallback_rolls` adds `roll_source_summary.local_fallback`.
+- User hand counts use the current player's `hand_counts` when present, otherwise the top-level `hand_counts`.
+- The user's best Dice Poker hand uses the current player's best hand when present, or the match `best_hand` when it belongs to the current player.
+
 ### Error Examples
 
 No token on a protected endpoint:
@@ -1211,6 +1388,20 @@ curl -X POST http://127.0.0.1:8000/api/v1/dice-table/sessions/SESSION_UUID/roll 
   -d "{\"dice_count\":5,\"sides\":6,\"dice_type\":\"poker\"}"
 ```
 
+Submit Dice Table match summary:
+
+```bash
+curl -X POST http://127.0.0.1:8000/api/v1/dice-table/matches/summary \
+  -H "Accept: application/json" \
+  -H "Content-Type: application/json" \
+  -H "X-Game-Client: godot" \
+  -H "X-Game-Id: dice-table" \
+  -H "X-App-Version: 0.1.0" \
+  -H "X-Request-Id: dddddddd-dddd-4ddd-8ddd-dddddddddddd" \
+  -H "Authorization: Bearer TOKEN" \
+  -d "{\"game_code\":\"dice-table\",\"game_mode_code\":\"dice_poker\",\"play_mode\":\"vs_ai\",\"ai_difficulty\":\"normal\",\"started_at\":\"2026-06-05T10:00:00Z\",\"finished_at\":\"2026-06-05T10:05:00Z\",\"duration_seconds\":300,\"player_count\":2,\"winner_player_index\":1,\"winner_display_name\":\"Joaquin\",\"best_hand\":{\"player_index\":1,\"hand_code\":\"four_of_a_kind\",\"hand_label\":\"Four of a kind\",\"faces\":[\"K\",\"K\",\"K\",\"K\",\"9\"],\"rank\":7,\"round\":1},\"hand_counts\":{\"high_card\":2,\"pair\":3,\"two_pair\":1,\"three_of_a_kind\":0,\"straight\":0,\"full_house\":1,\"four_of_a_kind\":1,\"five_of_a_kind\":0},\"players\":[{\"player_index\":1,\"display_name\":\"Joaquin\",\"auth_provider\":\"guest\",\"is_ai\":false,\"rounds_won\":1,\"total_rolls\":6,\"best_hand_code\":\"four_of_a_kind\",\"best_hand_faces\":[\"K\",\"K\",\"K\",\"K\",\"9\"]},{\"player_index\":2,\"display_name\":\"Bot\",\"auth_provider\":\"ai\",\"is_ai\":true,\"ai_difficulty\":\"normal\",\"rounds_won\":0,\"total_rolls\":5,\"best_hand_code\":\"pair\",\"best_hand_faces\":[\"A\",\"A\",\"Q\",\"J\",\"9\"]}],\"roll_source_summary\":{\"server\":7,\"server_session\":4,\"local_fallback\":1},\"metadata\":{\"client\":\"godot\",\"app_version\":\"0.1.0\"}}"
+```
+
 Dice Table stats:
 
 ```bash
@@ -1219,9 +1410,293 @@ curl http://127.0.0.1:8000/api/v1/dice-table/me/stats \
   -H "X-Game-Client: godot" \
   -H "X-Game-Id: dice-table" \
   -H "X-App-Version: 0.1.0" \
-  -H "X-Request-Id: dddddddd-dddd-4ddd-8ddd-dddddddddddd" \
+  -H "X-Request-Id: eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee" \
   -H "Authorization: Bearer TOKEN"
 ```
+
+Dice Table match history:
+
+```bash
+curl "http://127.0.0.1:8000/api/v1/dice-table/me/matches?per_page=15&game_mode_code=dice_poker" \
+  -H "Accept: application/json" \
+  -H "X-Game-Client: godot" \
+  -H "X-Game-Id: dice-table" \
+  -H "X-App-Version: 0.1.0" \
+  -H "X-Request-Id: ffffffff-ffff-4fff-8fff-ffffffffffff" \
+  -H "Authorization: Bearer TOKEN"
+```
+
+Dice Table global stats:
+
+```bash
+curl http://127.0.0.1:8000/api/v1/dice-table/stats/global \
+  -H "Accept: application/json" \
+  -H "X-Game-Client: godot" \
+  -H "X-Game-Id: dice-table" \
+  -H "X-App-Version: 0.1.0" \
+  -H "X-Request-Id: abababab-abab-4aba-8aba-abababababab" \
+  -H "Authorization: Bearer TOKEN"
+```
+
+Dice Poker hand stats:
+
+```bash
+curl http://127.0.0.1:8000/api/v1/dice-table/stats/dice-poker/hands \
+  -H "Accept: application/json" \
+  -H "X-Game-Client: godot" \
+  -H "X-Game-Id: dice-table" \
+  -H "X-App-Version: 0.1.0" \
+  -H "X-Request-Id: cdcdcdcd-cdcd-4cdc-8dcd-cdcdcdcdcdcd" \
+  -H "Authorization: Bearer TOKEN"
+```
+
+Dice Table rankings:
+
+```bash
+curl "http://127.0.0.1:8000/api/v1/dice-table/rankings?type=wins&limit=50" \
+  -H "Accept: application/json" \
+  -H "X-Game-Client: godot" \
+  -H "X-Game-Id: dice-table" \
+  -H "X-App-Version: 0.1.0" \
+  -H "X-Request-Id: efefefef-efef-4efe-8fef-efefefefefef" \
+  -H "Authorization: Bearer TOKEN"
+```
+
+## Online Rooms And Turn-Based State
+
+The online foundation is generic and game-mode driven:
+
+- A room is the lobby/container with a short join code.
+- A `game_sessions` row remains the shared match record used by existing rolls, events, and stats.
+- Room participants map authenticated users to stable player slots.
+- One backend-owned JSON session state stores the current turn, dice, rules, and version.
+- Every player command is stored as a generic action audit row.
+- A game-mode handler owns mode-specific validation and state transitions.
+- `dice_poker` is the first registered online handler. Future modes can add handlers without new room, state, or action tables.
+- `public_state` and `private_state` are separate storage fields so later hidden-information games do not have to expose private dice.
+
+All routes below require Sanctum authentication and the standard client headers.
+
+### Create A Private Room
+
+```text
+POST /api/v1/dice-table/rooms
+```
+
+```json
+{
+  "game_code": "dice-table",
+  "game_mode_code": "dice_poker",
+  "visibility": "private",
+  "player_count": 2,
+  "rules": {
+    "rounds": 1,
+    "timer_seconds": 0,
+    "ai_allowed": false
+  },
+  "metadata": {
+    "client": "godot",
+    "screen": "rooms"
+  }
+}
+```
+
+The backend creates the room, host slot `1`, linked `GameSession`, and waiting JSON state.
+
+```json
+{
+  "success": true,
+  "data": {
+    "room_uuid": "ROOM_UUID",
+    "room_code": "K7M9QP",
+    "session_uuid": "SESSION_UUID",
+    "state_uuid": "STATE_UUID",
+    "player_slot": 1,
+    "status": "waiting",
+    "version": 1,
+    "state": {}
+  },
+  "message": "Room created."
+}
+```
+
+Room codes contain six uppercase characters and omit `0`, `O`, `1`, and `I`.
+
+### Join A Room
+
+```text
+POST /api/v1/dice-table/rooms/{room_code}/join
+```
+
+```json
+{
+  "display_name": "Guest Player",
+  "metadata": {
+    "client": "godot"
+  }
+}
+```
+
+When slot `2` joins a two-player Dice Poker room, both the room and linked game session become active. The response includes `player_slot: 2` and the active public state.
+
+### Poll Session State
+
+```text
+GET /api/v1/dice-table/sessions/{session_uuid}/state
+```
+
+The UUID may be either the linked `GameSession` UUID or the state UUID. Only active room participants may read it.
+
+```json
+{
+  "success": true,
+  "data": {
+    "room_uuid": "ROOM_UUID",
+    "room_code": "K7M9QP",
+    "session_uuid": "SESSION_UUID",
+    "state_uuid": "STATE_UUID",
+    "status": "active",
+    "version": 2,
+    "server_time": "2026-06-09T10:00:00.000000Z",
+    "state": {
+      "game_mode_code": "dice_poker",
+      "current_player_slot": 1,
+      "round_index": 1,
+      "turn_index": 1,
+      "roll_index": 0,
+      "dice": ["-", "-", "-", "-", "-"],
+      "locked_indices": [],
+      "allowed_actions": ["roll", "leave"]
+    }
+  },
+  "message": null
+}
+```
+
+Recommended Godot polling:
+
+- Poll every 1 to 2 seconds while waiting for another player or another player's turn.
+- Poll immediately after submitting an action.
+- Render only when `version` changes.
+- Treat the backend state as authoritative.
+- Stop polling after `finished` or `cancelled`.
+- Generate a new `metadata.client_action_id` UUID for each intended action and reuse it only when retrying that same request.
+
+### Submit A Player Action
+
+```text
+POST /api/v1/dice-table/sessions/{session_uuid}/actions
+```
+
+Roll:
+
+```json
+{
+  "action": "roll",
+  "player_slot": 1,
+  "locked_indices": [0, 2],
+  "expected_version": 4,
+  "metadata": {
+    "client_action_id": "CLIENT_ACTION_UUID"
+  }
+}
+```
+
+Lock without rolling:
+
+```json
+{
+  "action": "lock_dice",
+  "player_slot": 1,
+  "locked_indices": [0, 2],
+  "metadata": {
+    "client_action_id": "CLIENT_ACTION_UUID"
+  }
+}
+```
+
+Stand and pass the turn:
+
+```json
+{
+  "action": "stand",
+  "player_slot": 1,
+  "metadata": {
+    "client_action_id": "CLIENT_ACTION_UUID"
+  }
+}
+```
+
+Supported Dice Poker actions are `roll`, `lock_dice`, `stand`, `pass_turn`, and `leave`.
+
+The backend verifies the authenticated participant, player slot, current turn, roll limit, locked indices, allowed actions, and optional `expected_version`. Accepted actions increment the state version. A repeated accepted `client_action_id` returns the original result with `idempotent_replay: true` and does not roll again.
+
+### Leave A Session
+
+```text
+POST /api/v1/dice-table/sessions/{session_uuid}/leave
+```
+
+```json
+{
+  "player_slot": 1,
+  "metadata": {
+    "client_action_id": "CLIENT_ACTION_UUID"
+  }
+}
+```
+
+Leaving marks the participant as left and cancels a waiting room or abandons an active room. The linked game session and turn state become cancelled.
+
+### Manual Online Smoke Check
+
+Use the normal headers from the curl helper and two different Bearer tokens:
+
+```bash
+API_BASE="http://127.0.0.1:8000/api/v1"
+HEADERS=(
+  -H "Accept: application/json"
+  -H "Content-Type: application/json"
+  -H "X-Game-Client: godot"
+  -H "X-Game-Id: dice-table"
+  -H "X-App-Version: 0.1.0"
+  -H "X-Request-Id: 11111111-1111-4111-8111-111111111111"
+)
+
+# Token A: create
+curl -X POST "$API_BASE/dice-table/rooms" "${HEADERS[@]}" \
+  -H "Authorization: Bearer $TOKEN_A" \
+  -d '{"game_code":"dice-table","game_mode_code":"dice_poker","visibility":"private","player_count":2,"rules":{"rounds":1}}'
+
+# Token B: join
+curl -X POST "$API_BASE/dice-table/rooms/ROOM_CODE/join" "${HEADERS[@]}" \
+  -H "Authorization: Bearer $TOKEN_B" \
+  -d '{"display_name":"Player 2"}'
+
+# Token A: poll and roll
+curl "$API_BASE/dice-table/sessions/SESSION_UUID/state" "${HEADERS[@]}" \
+  -H "Authorization: Bearer $TOKEN_A"
+curl -X POST "$API_BASE/dice-table/sessions/SESSION_UUID/actions" "${HEADERS[@]}" \
+  -H "Authorization: Bearer $TOKEN_A" \
+  -d '{"action":"roll","player_slot":1,"locked_indices":[],"metadata":{"client_action_id":"CLIENT_ACTION_UUID"}}'
+
+# Token A: lock and stand
+curl -X POST "$API_BASE/dice-table/sessions/SESSION_UUID/actions" "${HEADERS[@]}" \
+  -H "Authorization: Bearer $TOKEN_A" \
+  -d '{"action":"lock_dice","player_slot":1,"locked_indices":[0,2],"metadata":{"client_action_id":"SECOND_UUID"}}'
+curl -X POST "$API_BASE/dice-table/sessions/SESSION_UUID/actions" "${HEADERS[@]}" \
+  -H "Authorization: Bearer $TOKEN_A" \
+  -d '{"action":"stand","player_slot":1,"metadata":{"client_action_id":"THIRD_UUID"}}'
+```
+
+Current online limitations:
+
+- Dice Poker private rooms support exactly two authenticated players.
+- Transport is HTTP polling; WebSockets are not implemented.
+- Public matchmaking, spectators, reconnect recovery, turn timers, AI room participants, chat, friends, Google login, and payments are not implemented.
+- Dice Poker uses a maximum of three rolls by default. Player two receives the same roll count that player one used before standing.
+- Other game modes return `Online play is not available for this game mode yet.` until a handler is registered.
+- Filament resources for rooms, state, and actions are deferred.
 
 ## API Endpoints
 
@@ -1256,9 +1731,19 @@ Dice:
 
 Dice Table:
 
+- `POST /api/v1/dice-table/rooms`
+- `POST /api/v1/dice-table/rooms/{room_code}/join`
+- `GET /api/v1/dice-table/sessions/{session_uuid}/state`
+- `POST /api/v1/dice-table/sessions/{session_uuid}/actions`
+- `POST /api/v1/dice-table/sessions/{session_uuid}/leave`
 - `POST /api/v1/dice-table/sessions/{uuid}/roll`
 - `GET /api/v1/dice-table/sessions/{uuid}/rolls`
+- `POST /api/v1/dice-table/matches/summary`
 - `GET /api/v1/dice-table/me/stats`
+- `GET /api/v1/dice-table/me/matches`
+- `GET /api/v1/dice-table/stats/global`
+- `GET /api/v1/dice-table/stats/dice-poker/hands`
+- `GET /api/v1/dice-table/rankings`
 
 ## Security Notes
 
