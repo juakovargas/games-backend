@@ -3,8 +3,8 @@
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\DiceRollController;
 use App\Http\Controllers\Api\V1\DiceTableMatchSummaryController;
-use App\Http\Controllers\Api\V1\DiceTableRoomController;
 use App\Http\Controllers\Api\V1\GameController;
+use App\Http\Controllers\Api\V1\GameRoomController;
 use App\Http\Controllers\Api\V1\GameSessionController;
 use App\Http\Controllers\Api\V1\MeController;
 use Illuminate\Support\Facades\Route;
@@ -47,14 +47,24 @@ Route::prefix('v1')->middleware(['game_client', 'throttle:api-default'])->group(
         Route::get('/dice-table/stats/dice-poker/hands', [DiceTableMatchSummaryController::class, 'dicePokerHandStats']);
         Route::get('/dice-table/rankings', [DiceTableMatchSummaryController::class, 'rankings']);
 
-        Route::post('/dice-table/rooms', [DiceTableRoomController::class, 'store'])
+        Route::post('/game-rooms', [GameRoomController::class, 'store'])
             ->middleware('throttle:api-session');
-        Route::post('/dice-table/rooms/{roomCode}/join', [DiceTableRoomController::class, 'join'])
+        Route::post('/game-rooms/{roomCode}/join', [GameRoomController::class, 'join'])
             ->middleware('throttle:api-session');
-        Route::get('/dice-table/sessions/{sessionUuid}/state', [DiceTableRoomController::class, 'state']);
-        Route::post('/dice-table/sessions/{sessionUuid}/actions', [DiceTableRoomController::class, 'action'])
+        Route::get('/game-rooms/{roomUuid}/state', [GameRoomController::class, 'state']);
+        Route::post('/game-rooms/{roomUuid}/actions', [GameRoomController::class, 'action'])
             ->middleware('throttle:api-dice-roll');
-        Route::post('/dice-table/sessions/{sessionUuid}/leave', [DiceTableRoomController::class, 'leave'])
+        Route::post('/game-rooms/{roomUuid}/leave', [GameRoomController::class, 'leave'])
+            ->middleware('throttle:api-session');
+
+        Route::post('/dice-table/rooms', [GameRoomController::class, 'store'])
+            ->middleware('throttle:api-session');
+        Route::post('/dice-table/rooms/{roomCode}/join', [GameRoomController::class, 'join'])
+            ->middleware('throttle:api-session');
+        Route::get('/dice-table/sessions/{sessionUuid}/state', [GameRoomController::class, 'stateBySession']);
+        Route::post('/dice-table/sessions/{sessionUuid}/actions', [GameRoomController::class, 'actionBySession'])
+            ->middleware('throttle:api-dice-roll');
+        Route::post('/dice-table/sessions/{sessionUuid}/leave', [GameRoomController::class, 'leaveBySession'])
             ->middleware('throttle:api-session');
     });
 });

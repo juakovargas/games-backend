@@ -42,6 +42,16 @@ class GameMode extends Model
         return $this->hasMany(GameSession::class);
     }
 
+    public function rooms(): HasMany
+    {
+        return $this->hasMany(GameRoom::class);
+    }
+
+    public function roomStates(): HasMany
+    {
+        return $this->hasMany(GameRoomState::class);
+    }
+
     public function diceTableRooms(): HasMany
     {
         return $this->hasMany(DiceTableRoom::class);

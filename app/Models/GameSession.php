@@ -106,6 +106,16 @@ class GameSession extends Model
         return $this->hasMany(DiceRoll::class);
     }
 
+    public function gameRoomState(): HasOne
+    {
+        return $this->hasOne(GameRoomState::class);
+    }
+
+    public function gameRoomActions(): HasMany
+    {
+        return $this->hasMany(GameRoomAction::class);
+    }
+
     public function diceTableSessionState(): HasOne
     {
         return $this->hasOne(DiceTableSessionState::class);

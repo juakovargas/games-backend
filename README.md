@@ -1462,25 +1462,26 @@ curl "http://127.0.0.1:8000/api/v1/dice-table/rankings?type=wins&limit=50" \
   -H "Authorization: Bearer TOKEN"
 ```
 
-## Online Rooms And Turn-Based State
+## Generic Game Rooms API
 
-The online foundation is generic and game-mode driven:
+The room foundation is generic and game-mode driven. Dice Table is the first consumer, not the owner of the room architecture:
 
-- A room is the lobby/container with a short join code.
+- `game_rooms` is the reusable lobby/container with a short join code.
+- `game_room_participants` maps authenticated users to stable participant slots.
+- `game_room_states` stores backend-owned, versioned JSON state for any game shape.
+- `game_room_actions` is the generic accepted/rejected action audit log.
 - A `game_sessions` row remains the shared match record used by existing rolls, events, and stats.
-- Room participants map authenticated users to stable player slots.
-- One backend-owned JSON session state stores the current turn, dice, rules, and version.
-- Every player command is stored as a generic action audit row.
-- A game-mode handler owns mode-specific validation and state transitions.
-- `dice_poker` is the first registered online handler. Future modes can add handlers without new room, state, or action tables.
+- A game-mode handler owns mode-specific validation and JSON state transitions.
+- `dice-table` / `dice_poker` is the first registered online handler. Future Dice Table modes and non-dice games can add handlers without new room tables.
 - `public_state` and `private_state` are separate storage fields so later hidden-information games do not have to expose private dice.
+- The old `dice_table_rooms`, `dice_table_room_participants`, `dice_table_session_states`, and `dice_table_session_actions` tables are not dropped. The generic migration copies existing rows once, preserving the legacy tables for rollback/reference.
 
-All routes below require Sanctum authentication and the standard client headers.
+All routes below require Sanctum authentication, a non-blocked user, and the standard game client headers. HTTP polling is the current transport; WebSockets are intentionally deferred.
 
 ### Create A Private Room
 
 ```text
-POST /api/v1/dice-table/rooms
+POST /api/v1/game-rooms
 ```
 
 ```json
@@ -1514,6 +1515,7 @@ The backend creates the room, host slot `1`, linked `GameSession`, and waiting J
     "player_slot": 1,
     "status": "waiting",
     "version": 1,
+    "server_time": "2026-06-10T10:00:00.000000Z",
     "state": {}
   },
   "message": "Room created."
@@ -1522,10 +1524,12 @@ The backend creates the room, host slot `1`, linked `GameSession`, and waiting J
 
 Room codes contain six uppercase characters and omit `0`, `O`, `1`, and `I`.
 
+Compatibility alias: `POST /api/v1/dice-table/rooms`.
+
 ### Join A Room
 
 ```text
-POST /api/v1/dice-table/rooms/{room_code}/join
+POST /api/v1/game-rooms/{room_code}/join
 ```
 
 ```json
@@ -1539,13 +1543,19 @@ POST /api/v1/dice-table/rooms/{room_code}/join
 
 When slot `2` joins a two-player Dice Poker room, both the room and linked game session become active. The response includes `player_slot: 2` and the active public state.
 
+Compatibility alias: `POST /api/v1/dice-table/rooms/{room_code}/join`.
+
 ### Poll Session State
+
+```text
+GET /api/v1/game-rooms/{room_uuid}/state
+```
+
+Only active room participants may read it. The Dice Table alias accepts either the linked `GameSession` UUID or state UUID:
 
 ```text
 GET /api/v1/dice-table/sessions/{session_uuid}/state
 ```
-
-The UUID may be either the linked `GameSession` UUID or the state UUID. Only active room participants may read it.
 
 ```json
 {
@@ -1585,7 +1595,7 @@ Recommended Godot polling:
 ### Submit A Player Action
 
 ```text
-POST /api/v1/dice-table/sessions/{session_uuid}/actions
+POST /api/v1/game-rooms/{room_uuid}/actions
 ```
 
 Roll:
@@ -1627,14 +1637,16 @@ Stand and pass the turn:
 }
 ```
 
-Supported Dice Poker actions are `roll`, `lock_dice`, `stand`, `pass_turn`, and `leave`.
+Supported Dice Poker actions are `roll`, `lock_dice`, `stand`, and `leave`. The previous `pass_turn` command remains accepted as a compatibility alias for `stand`.
 
 The backend verifies the authenticated participant, player slot, current turn, roll limit, locked indices, allowed actions, and optional `expected_version`. Accepted actions increment the state version. A repeated accepted `client_action_id` returns the original result with `idempotent_replay: true` and does not roll again.
+
+`client_action_id` may be top-level or at `metadata.client_action_id`. The compatibility alias is `POST /api/v1/dice-table/sessions/{session_uuid}/actions`.
 
 ### Leave A Session
 
 ```text
-POST /api/v1/dice-table/sessions/{session_uuid}/leave
+POST /api/v1/game-rooms/{room_uuid}/leave
 ```
 
 ```json
@@ -1647,6 +1659,18 @@ POST /api/v1/dice-table/sessions/{session_uuid}/leave
 ```
 
 Leaving marks the participant as left and cancels a waiting room or abandons an active room. The linked game session and turn state become cancelled.
+
+Compatibility alias: `POST /api/v1/dice-table/sessions/{session_uuid}/leave`.
+
+### Common Room Errors
+
+- Room not found: HTTP `404`, `message: "Resource not found."`
+- Room full or no longer joinable: HTTP `422`, with a `room` validation error.
+- Online mode unavailable: HTTP `422`, `Online rooms are not available for this game mode yet.`
+- Authenticated user is not a participant: HTTP `403`.
+- Not your turn or player-slot spoofing: HTTP `422`, with a `player_slot` validation error.
+- Duplicate accepted action: HTTP `200`, the original result, and `idempotent_replay: true`.
+- Invalid payload: HTTP `422`, `message: "Validation failed."`, with field errors.
 
 ### Manual Online Smoke Check
 
@@ -1663,30 +1687,54 @@ HEADERS=(
   -H "X-Request-Id: 11111111-1111-4111-8111-111111111111"
 )
 
-# Token A: create
-curl -X POST "$API_BASE/dice-table/rooms" "${HEADERS[@]}" \
+# 1. Token A creates a room.
+curl -X POST "$API_BASE/game-rooms" "${HEADERS[@]}" \
   -H "Authorization: Bearer $TOKEN_A" \
   -d '{"game_code":"dice-table","game_mode_code":"dice_poker","visibility":"private","player_count":2,"rules":{"rounds":1}}'
+# Expect: room_code, room_uuid, session_uuid, player_slot=1, status=waiting.
+# State player 1 is connected and player 2 is disconnected.
 
-# Token B: join
-curl -X POST "$API_BASE/dice-table/rooms/ROOM_CODE/join" "${HEADERS[@]}" \
+# 2. Token B joins with the room_code from step 1.
+curl -X POST "$API_BASE/game-rooms/ROOM_CODE/join" "${HEADERS[@]}" \
   -H "Authorization: Bearer $TOKEN_B" \
   -d '{"display_name":"Player 2"}'
+# Expect: player_slot=2, status=active, player 2 connected,
+# and allowed_actions contains roll for current_player_slot=1.
 
-# Token A: poll and roll
-curl "$API_BASE/dice-table/sessions/SESSION_UUID/state" "${HEADERS[@]}" \
+# 3. Token A polls by room UUID.
+curl "$API_BASE/game-rooms/ROOM_UUID/state" "${HEADERS[@]}" \
   -H "Authorization: Bearer $TOKEN_A"
-curl -X POST "$API_BASE/dice-table/sessions/SESSION_UUID/actions" "${HEADERS[@]}" \
-  -H "Authorization: Bearer $TOKEN_A" \
-  -d '{"action":"roll","player_slot":1,"locked_indices":[],"metadata":{"client_action_id":"CLIENT_ACTION_UUID"}}'
+# Expect: status=active and current_player_slot=1.
 
-# Token A: lock and stand
-curl -X POST "$API_BASE/dice-table/sessions/SESSION_UUID/actions" "${HEADERS[@]}" \
+# 4. Token B attempts to roll before its turn.
+curl -X POST "$API_BASE/game-rooms/ROOM_UUID/actions" "${HEADERS[@]}" \
+  -H "Authorization: Bearer $TOKEN_B" \
+  -d '{"action":"roll","player_slot":2,"locked_indices":[],"metadata":{"client_action_id":"TOKEN_B_EARLY_ROLL_UUID"}}'
+# Expect: HTTP 422, player_slot error, unchanged dice, rejected action log.
+
+# 5. Token A rolls. Keep this client_action_id for step 8.
+curl -X POST "$API_BASE/game-rooms/ROOM_UUID/actions" "${HEADERS[@]}" \
   -H "Authorization: Bearer $TOKEN_A" \
-  -d '{"action":"lock_dice","player_slot":1,"locked_indices":[0,2],"metadata":{"client_action_id":"SECOND_UUID"}}'
-curl -X POST "$API_BASE/dice-table/sessions/SESSION_UUID/actions" "${HEADERS[@]}" \
+  -d '{"action":"roll","player_slot":1,"locked_indices":[],"metadata":{"client_action_id":"TOKEN_A_ROLL_UUID"}}'
+# Expect: five dice, roll_index=1, incremented version, accepted action log.
+
+# 6. Token A stands.
+curl -X POST "$API_BASE/game-rooms/ROOM_UUID/actions" "${HEADERS[@]}" \
   -H "Authorization: Bearer $TOKEN_A" \
-  -d '{"action":"stand","player_slot":1,"metadata":{"client_action_id":"THIRD_UUID"}}'
+  -d '{"action":"stand","player_slot":1,"metadata":{"client_action_id":"TOKEN_A_STAND_UUID"}}'
+# Expect: current_player_slot=2, dice reset, player 1 last_hand stored.
+
+# 7. Token B rolls.
+curl -X POST "$API_BASE/game-rooms/ROOM_UUID/actions" "${HEADERS[@]}" \
+  -H "Authorization: Bearer $TOKEN_B" \
+  -d '{"action":"roll","player_slot":2,"locked_indices":[],"metadata":{"client_action_id":"TOKEN_B_ROLL_UUID"}}'
+# Expect: accepted action and roll_index=1.
+
+# 8. Retry Token A's exact roll client_action_id.
+curl -X POST "$API_BASE/game-rooms/ROOM_UUID/actions" "${HEADERS[@]}" \
+  -H "Authorization: Bearer $TOKEN_A" \
+  -d '{"action":"roll","player_slot":1,"locked_indices":[],"metadata":{"client_action_id":"TOKEN_A_ROLL_UUID"}}'
+# Expect: idempotent_replay=true, original result, and no extra dice roll.
 ```
 
 Current online limitations:
@@ -1695,8 +1743,8 @@ Current online limitations:
 - Transport is HTTP polling; WebSockets are not implemented.
 - Public matchmaking, spectators, reconnect recovery, turn timers, AI room participants, chat, friends, Google login, and payments are not implemented.
 - Dice Poker uses a maximum of three rolls by default. Player two receives the same roll count that player one used before standing.
-- Other game modes return `Online play is not available for this game mode yet.` until a handler is registered.
-- Filament resources for rooms, state, and actions are deferred.
+- Other game modes return `Online rooms are not available for this game mode yet.` until a handler is registered.
+- Filament provides read-only room, participant, state, and action debugging resources; it is not a matchmaking control panel.
 
 ## API Endpoints
 
@@ -1728,6 +1776,14 @@ Sessions:
 Dice:
 
 - `POST /api/v1/dice/roll`
+
+Generic game rooms:
+
+- `POST /api/v1/game-rooms`
+- `POST /api/v1/game-rooms/{room_code}/join`
+- `GET /api/v1/game-rooms/{room_uuid}/state`
+- `POST /api/v1/game-rooms/{room_uuid}/actions`
+- `POST /api/v1/game-rooms/{room_uuid}/leave`
 
 Dice Table:
 
@@ -1762,6 +1818,8 @@ Filament admin includes:
 - Dashboard metrics.
 - Online/recent users table with filters.
 - CRUD resources for users, profiles, games, modes, sessions, participants, events, and dice rolls.
+- Read-only resources for game rooms, room participants, room states, and room actions.
+- Game room detail tabs for participants, state versions, and action history.
 - API Testing page at `/admin/api-testing`.
 - General statistics with user, game, session, dice, and API test metrics.
 - Game session statistics with game/mode/status filters.

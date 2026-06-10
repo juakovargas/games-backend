@@ -3,9 +3,9 @@
 namespace Tests\Feature;
 
 use App\Models\DiceRoll;
-use App\Models\DiceTableSessionAction;
 use App\Models\Game;
 use App\Models\GameMode;
+use App\Models\GameRoomAction;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
@@ -21,7 +21,7 @@ class DiceTableOnlineRoomApiTest extends TestCase
         [$host, $guest] = $this->createPlayersAndMode();
 
         Sanctum::actingAs($host);
-        $create = $this->postJson('/api/v1/dice-table/rooms', [
+        $create = $this->postJson('/api/v1/game-rooms', [
             'game_code' => 'dice-table',
             'game_mode_code' => 'dice_poker',
             'visibility' => 'private',
@@ -43,11 +43,12 @@ class DiceTableOnlineRoomApiTest extends TestCase
             ->assertJsonPath('data.status', 'waiting');
 
         $roomCode = $create->json('data.room_code');
+        $roomUuid = $create->json('data.room_uuid');
         $sessionUuid = $create->json('data.session_uuid');
         $this->assertMatchesRegularExpression('/^[A-HJ-NP-Z2-9]{6}$/', $roomCode);
 
         Sanctum::actingAs($guest);
-        $join = $this->postJson("/api/v1/dice-table/rooms/{$roomCode}/join", [
+        $join = $this->postJson("/api/v1/game-rooms/{$roomCode}/join", [
             'display_name' => 'Guest Player',
             'metadata' => ['client' => 'godot'],
         ], $this->apiHeaders());
@@ -59,9 +60,16 @@ class DiceTableOnlineRoomApiTest extends TestCase
             ->assertJsonPath('data.state.current_player_slot', 1);
         $this->assertContains('roll', $join->json('data.state.allowed_actions'));
 
+        Sanctum::actingAs(User::factory()->create());
+        $this->getJson(
+            "/api/v1/game-rooms/{$roomUuid}/state",
+            $this->apiHeaders(),
+        )->assertForbidden()
+            ->assertJsonPath('message', 'You are not a participant in this room.');
+
         Sanctum::actingAs($host);
         $state = $this->getJson(
-            "/api/v1/dice-table/sessions/{$sessionUuid}/state",
+            "/api/v1/game-rooms/{$roomUuid}/state",
             $this->apiHeaders(),
         );
         $state->assertOk()
@@ -69,7 +77,7 @@ class DiceTableOnlineRoomApiTest extends TestCase
             ->assertJsonPath('data.state.roll_index', 0);
 
         $rollClientId = (string) Str::uuid();
-        $roll = $this->postJson("/api/v1/dice-table/sessions/{$sessionUuid}/actions", [
+        $roll = $this->postJson("/api/v1/game-rooms/{$roomUuid}/actions", [
             'action' => 'roll',
             'player_slot' => 1,
             'locked_indices' => [],
@@ -84,7 +92,7 @@ class DiceTableOnlineRoomApiTest extends TestCase
         $this->assertDatabaseCount('dice_rolls', 1);
 
         Sanctum::actingAs($guest);
-        $outOfTurn = $this->postJson("/api/v1/dice-table/sessions/{$sessionUuid}/actions", [
+        $outOfTurn = $this->postJson("/api/v1/game-rooms/{$roomUuid}/actions", [
             'action' => 'roll',
             'player_slot' => 2,
             'locked_indices' => [],
@@ -92,14 +100,14 @@ class DiceTableOnlineRoomApiTest extends TestCase
         ], $this->apiHeaders());
         $outOfTurn->assertUnprocessable()
             ->assertJsonValidationErrors(['player_slot']);
-        $this->assertDatabaseHas('dice_table_session_actions', [
+        $this->assertDatabaseHas('game_room_actions', [
             'user_id' => $guest->id,
             'action' => 'roll',
-            'action_status' => DiceTableSessionAction::STATUS_REJECTED,
+            'action_status' => GameRoomAction::STATUS_REJECTED,
         ]);
 
         Sanctum::actingAs($host);
-        $lock = $this->postJson("/api/v1/dice-table/sessions/{$sessionUuid}/actions", [
+        $lock = $this->postJson("/api/v1/game-rooms/{$roomUuid}/actions", [
             'action' => 'lock_dice',
             'player_slot' => 1,
             'locked_indices' => [0, 2],
@@ -109,7 +117,7 @@ class DiceTableOnlineRoomApiTest extends TestCase
             ->assertJsonPath('data.state.locked_indices.0', 0)
             ->assertJsonPath('data.state.locked_indices.1', 2);
 
-        $stand = $this->postJson("/api/v1/dice-table/sessions/{$sessionUuid}/actions", [
+        $stand = $this->postJson("/api/v1/game-rooms/{$roomUuid}/actions", [
             'action' => 'stand',
             'player_slot' => 1,
             'metadata' => ['client_action_id' => (string) Str::uuid()],
@@ -120,7 +128,7 @@ class DiceTableOnlineRoomApiTest extends TestCase
         $this->assertNotNull($stand->json('data.state.players.0.last_hand'));
 
         Sanctum::actingAs($guest);
-        $guestRoll = $this->postJson("/api/v1/dice-table/sessions/{$sessionUuid}/actions", [
+        $guestRoll = $this->postJson("/api/v1/game-rooms/{$roomUuid}/actions", [
             'action' => 'roll',
             'player_slot' => 2,
             'locked_indices' => [],
@@ -130,7 +138,7 @@ class DiceTableOnlineRoomApiTest extends TestCase
             ->assertJsonPath('data.state.roll_index', 1);
 
         Sanctum::actingAs($host);
-        $duplicate = $this->postJson("/api/v1/dice-table/sessions/{$sessionUuid}/actions", [
+        $duplicate = $this->postJson("/api/v1/game-rooms/{$roomUuid}/actions", [
             'action' => 'roll',
             'player_slot' => 1,
             'locked_indices' => [],
@@ -143,15 +151,15 @@ class DiceTableOnlineRoomApiTest extends TestCase
         $this->assertSame(2, DiceRoll::query()->count());
         $this->assertSame(
             1,
-            DiceTableSessionAction::query()
+            GameRoomAction::query()
                 ->where('user_id', $host->id)
                 ->where('client_action_id', $rollClientId)
-                ->where('action_status', DiceTableSessionAction::STATUS_ACCEPTED)
+                ->where('action_status', GameRoomAction::STATUS_ACCEPTED)
                 ->count(),
         );
 
         Sanctum::actingAs($guest);
-        $finish = $this->postJson("/api/v1/dice-table/sessions/{$sessionUuid}/actions", [
+        $finish = $this->postJson("/api/v1/game-rooms/{$roomUuid}/actions", [
             'action' => 'stand',
             'player_slot' => 2,
             'metadata' => ['client_action_id' => (string) Str::uuid()],
@@ -159,7 +167,7 @@ class DiceTableOnlineRoomApiTest extends TestCase
         $finish->assertOk()
             ->assertJsonPath('data.status', 'finished')
             ->assertJsonPath('data.state.status', 'finished');
-        $this->assertDatabaseHas('dice_table_rooms', [
+        $this->assertDatabaseHas('game_rooms', [
             'room_code' => $roomCode,
             'status' => 'finished',
         ]);
@@ -184,7 +192,7 @@ class DiceTableOnlineRoomApiTest extends TestCase
         ]);
 
         Sanctum::actingAs($user);
-        $response = $this->postJson('/api/v1/dice-table/rooms', [
+        $response = $this->postJson('/api/v1/game-rooms', [
             'game_code' => 'dice-table',
             'game_mode_code' => 'farkle',
             'visibility' => 'private',
@@ -194,7 +202,7 @@ class DiceTableOnlineRoomApiTest extends TestCase
         $response->assertUnprocessable()
             ->assertJsonPath(
                 'errors.game_mode_code.0',
-                'Online play is not available for this game mode yet.',
+                'Online rooms are not available for this game mode yet.',
             );
     }
 
@@ -220,6 +228,17 @@ class DiceTableOnlineRoomApiTest extends TestCase
             $this->apiHeaders(),
         )->assertOk();
 
+        Sanctum::actingAs($host);
+        $this->postJson("/api/v1/dice-table/sessions/{$sessionUuid}/actions", [
+            'action' => 'roll',
+            'player_slot' => 1,
+            'locked_indices' => [],
+            'metadata' => ['client_action_id' => (string) Str::uuid()],
+        ], $this->apiHeaders())
+            ->assertOk()
+            ->assertJsonPath('data.state.roll_index', 1);
+
+        Sanctum::actingAs($guest);
         $leave = $this->postJson("/api/v1/dice-table/sessions/{$sessionUuid}/leave", [
             'player_slot' => 2,
             'metadata' => ['client_action_id' => (string) Str::uuid()],
@@ -230,14 +249,14 @@ class DiceTableOnlineRoomApiTest extends TestCase
             ->assertJsonPath('data.status', 'cancelled')
             ->assertJsonPath('data.state.status', 'cancelled');
 
-        $this->assertDatabaseHas('dice_table_rooms', [
+        $this->assertDatabaseHas('game_rooms', [
             'room_code' => $roomCode,
             'status' => 'abandoned',
         ]);
-        $this->assertDatabaseHas('dice_table_session_actions', [
+        $this->assertDatabaseHas('game_room_actions', [
             'user_id' => $guest->id,
             'action' => 'leave',
-            'action_status' => DiceTableSessionAction::STATUS_ACCEPTED,
+            'action_status' => GameRoomAction::STATUS_ACCEPTED,
         ]);
     }
 

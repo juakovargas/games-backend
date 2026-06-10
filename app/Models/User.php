@@ -92,6 +92,21 @@ class User extends Authenticatable implements FilamentUser, HasApiTokensContract
         return $this->hasOne(DiceTableUserStat::class);
     }
 
+    public function ownedGameRooms(): HasMany
+    {
+        return $this->hasMany(GameRoom::class, 'owner_user_id');
+    }
+
+    public function gameRoomParticipants(): HasMany
+    {
+        return $this->hasMany(GameRoomParticipant::class);
+    }
+
+    public function gameRoomActions(): HasMany
+    {
+        return $this->hasMany(GameRoomAction::class);
+    }
+
     public function ownedDiceTableRooms(): HasMany
     {
         return $this->hasMany(DiceTableRoom::class, 'owner_user_id');
